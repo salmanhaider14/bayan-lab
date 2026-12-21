@@ -1,69 +1,338 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Sparkles } from "lucide-react";
+import { CURATED_PASSAGES } from "@/lib/curated/passages";
+import {
+  AnalysisResult,
+  LogicNode,
+  PassageGenre,
+  TokenAnalysis,
+  TokenOverride,
+  UserSettings,
+} from "@/lib/schemas";
+import {
+  DEFAULT_SETTINGS,
+  addReviewCard,
+  deleteFromHistory,
+  loadHistory,
+  loadOverrides,
+  loadReviewCards,
+  loadSettings,
+  saveSettings,
+  saveToHistory,
+  saveTokenOverride,
+} from "@/lib/storage";
+import { buildCardFromToken } from "@/lib/sm2";
+import { analyzeLocally } from "@/lib/arabic/local-analyzer";
+import { AppHeader } from "@/components/AppHeader";
+import { PassageReader } from "@/components/PassageReader";
+import { WordInspector } from "@/components/WordInspector";
+import { LogicPanel } from "@/components/LogicPanel";
+import { PasteModal } from "@/components/PasteModal";
+import { SettingsDrawer } from "@/components/SettingsDrawer";
+
+function applyOverrides(
+  passage: AnalysisResult,
+  overrides: Record<string, TokenOverride>
+): AnalysisResult {
+  const tokens = passage.tokens.map((tok) => {
+    const key = `${passage.hash}:${tok.position}`;
+    const ov = overrides[key];
+    if (!ov) return tok;
+    return {
+      ...tok,
+      root: ov.root !== undefined ? ov.root : tok.root,
+      gloss: ov.gloss ?? tok.gloss,
+      irabRoleEn: ov.irabRoleEn ?? tok.irabRoleEn,
+      caseOrMood: ov.caseOrMood ?? tok.caseOrMood,
+      explanation: ov.explanation ?? tok.explanation,
+      verified: true,
+    };
+  });
+  return { ...passage, tokens };
+}
+
+export default function HomePage() {
+  const [basePassage, setBasePassage] = useState<AnalysisResult>(CURATED_PASSAGES[0]);
+  const [selectedTokenId, setSelectedTokenId] = useState<string | null>(
+    CURATED_PASSAGES[0].tokens[5]?.id || null
+  );
+  const [activeLogicNode, setActiveLogicNode] = useState<LogicNode | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
+  const [history, setHistory] = useState<AnalysisResult[]>([]);
+  const [overrides, setOverrides] = useState<Record<string, TokenOverride>>({});
+  const [dueCount, setDueCount] = useState<number>(0);
+
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<"settings" | "history" | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setSettings(loadSettings());
+      setHistory(loadHistory());
+      setOverrides(loadOverrides());
+      const cards = loadReviewCards();
+      const now = Date.now();
+      setDueCount(cards.filter((c) => new Date(c.dueAt).getTime() <= now).length);
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  const passage = useMemo(
+    () => applyOverrides(basePassage, overrides),
+    [basePassage, overrides]
+  );
+
+  const selectedToken = useMemo(
+    () => passage.tokens.find((t) => t.id === selectedTokenId) || null,
+    [passage.tokens, selectedTokenId]
+  );
+
+  const activeEngineLabel = useMemo(() => {
+    if (settings.preferredProvider === "local") return "Local Morphological Stemmer (offline)";
+    if (settings.preferredProvider === "gemini" && settings.geminiApiKey) return "Gemini 2.5 Flash (BYO key)";
+    if (settings.preferredProvider === "openai" && settings.openaiApiKey) return "OpenAI gpt-4o-mini (BYO key)";
+    if (settings.geminiApiKey) return "Gemini 2.5 Flash (BYO key)";
+    if (settings.openaiApiKey) return "OpenAI gpt-4o-mini (BYO key)";
+    return "Local Morphological Stemmer (no API key needed)";
+  }, [settings]);
+
+  const handleSelectCurated = (item: AnalysisResult) => {
+    setBasePassage(item);
+    setActiveLogicNode(null);
+    setNotice(null);
+    // Pre-select an illuminating token
+    const interesting = item.tokens.find((t) => t.root && t.balaghaNote) || item.tokens.find((t) => t.root) || item.tokens[0];
+    setSelectedTokenId(interesting?.id || null);
+  };
+
+  const handleUpdateSettings = (next: UserSettings) => {
+    setSettings(next);
+    saveSettings(next);
+  };
+
+  const handleAnalyzeCustom = async (payload: {
+    text: string;
+    title?: string;
+    genre?: PassageGenre;
+  }) => {
+    setAnalyzing(true);
+    setAnalyzeError(null);
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (settings.geminiApiKey.trim()) headers["x-gemini-key"] = settings.geminiApiKey.trim();
+      if (settings.openaiApiKey.trim()) headers["x-openai-key"] = settings.openaiApiKey.trim();
+
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          ...payload,
+          provider: settings.preferredProvider,
+        }),
+      });
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        throw new Error(`Unexpected HTTP ${res.status} response from /api/analyze.`);
+      }
+      const data = await res.json();
+      if (!res.ok) {
+        setAnalyzeError(data.error || "Could not analyze passage.");
+        return;
+      }
+
+      const result = data.result as AnalysisResult;
+      setBasePassage(result);
+      setActiveLogicNode(null);
+      setNotice(data.notice || null);
+      const firstRootToken = result.tokens.find((t) => t.root) || result.tokens[0];
+      setSelectedTokenId(firstRootToken?.id || null);
+
+      if (result.engine !== "curated") {
+        setHistory(saveToHistory(result));
+      }
+      setPasteOpen(false);
+    } catch (err) {
+      // Seamless offline fallback so custom text analysis always works even without server POST access
+      if (!settings.geminiApiKey.trim() && !settings.openaiApiKey.trim()) {
+        const localResult = analyzeLocally(payload.text, {
+          title: payload.title,
+          genre: payload.genre,
+        });
+        setBasePassage(localResult);
+        setActiveLogicNode(null);
+        setNotice("Analyzed directly in your browser using the offline morphological engine.");
+        const firstRootToken = localResult.tokens.find((t) => t.root) || localResult.tokens[0];
+        setSelectedTokenId(firstRootToken?.id || null);
+        setHistory(saveToHistory(localResult));
+        setPasteOpen(false);
+      } else {
+        setAnalyzeError(err instanceof Error ? err.message : "Network error while analyzing.");
+      }
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const handleSaveCard = (
+    token: TokenAnalysis,
+    cardType: "root" | "irab" | "meaning" | "pattern"
+  ): boolean => {
+    const contextLine = passage.tokens
+      .filter((t) => t.lineIndex === token.lineIndex)
+      .map((t) => t.voweled)
+      .join(" ");
+    const card = buildCardFromToken({
+      token,
+      contextLine,
+      passageTitle: passage.title,
+      cardType,
+    });
+    const { cards, added } = addReviewCard(card);
+    const now = Date.now();
+    setDueCount(cards.filter((c) => new Date(c.dueAt).getTime() <= now).length);
+    return added;
+  };
+
+  const handleSaveOverride = (token: TokenAnalysis, override: TokenOverride) => {
+    const key = `${passage.hash}:${token.position}`;
+    const next = saveTokenOverride(key, override);
+    setOverrides(next);
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+    <>
+      <AppHeader
+        dueCount={dueCount}
+        historyCount={history.length}
+        onOpenHistory={() => setDrawerMode("history")}
+        onOpenSettings={() => setDrawerMode("settings")}
+      />
+
+      <main className="page-container">
+        <div className="studio-hero">
+          <div>
+            <div className="hero-eyebrow">Classical Arabic Morphology · Iʿrāb · Manṭiq</div>
+            <h1 className="hero-title">Read Arabic like a formal system.</h1>
+            <p className="hero-sub">
+              Paste any prose, poetry, or logical text to unpack roots, patterns, grammatical roles, and argument structure — with one-click lookups into Doha Historical Dictionary, Almaany, Ejtaal, and Wiktionary.
+            </p>
+          </div>
+          <div className="hero-actions">
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                setAnalyzeError(null);
+                setPasteOpen(true);
+              }}
+              id="btn-open-paste"
             >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
+              <Plus size={16} />
+              <span>Paste Arabic Text</span>
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setDrawerMode("settings")}
             >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+              <Sparkles size={14} />
+              <span>AI Engine</span>
+            </button>
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+
+        <div className="passage-strip" role="list" aria-label="Curated Classical Library">
+          {CURATED_PASSAGES.map((item) => {
+            const isActive = basePassage.id === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="listitem"
+                id={`preset-${item.id}`}
+                className={`passage-chip ${isActive ? "active" : ""}`}
+                onClick={() => handleSelectCurated(item)}
+              >
+                <span className="passage-chip-meta">
+                  <span>{item.genre}</span>
+                  <span>·</span>
+                  <span>{item.tokens.length} words</span>
+                </span>
+                <span className="passage-chip-title">{item.author || item.title}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="workspace-grid">
+          <div>
+            <PassageReader
+              passage={passage}
+              selectedTokenId={selectedTokenId}
+              onSelectToken={(tok) => setSelectedTokenId(tok.id)}
+              tashkilMode={settings.tashkilMode}
+              onChangeTashkilMode={(tashkilMode) =>
+                handleUpdateSettings({ ...settings, tashkilMode })
+              }
+              showPosColors={settings.showPosColors}
+              onTogglePosColors={() =>
+                handleUpdateSettings({ ...settings, showPosColors: !settings.showPosColors })
+              }
+              activeLogicNode={activeLogicNode}
+              notice={notice}
+              onOpenSettings={() => setDrawerMode("settings")}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+            <LogicPanel
+              passage={passage}
+              activeLogicNode={activeLogicNode}
+              onSelectLogicNode={setActiveLogicNode}
+            />
+          </div>
+
+          <WordInspector
+            key={`${passage.hash}-${selectedToken?.id ?? "empty"}`}
+            passage={passage}
+            token={selectedToken}
+            onSelectToken={(tok) => setSelectedTokenId(tok.id)}
+            onSaveCard={handleSaveCard}
+            onSaveOverride={handleSaveOverride}
+          />
         </div>
       </main>
-    </div>
+
+      <footer className="app-footer">
+        Bayān Lab · Open-source classical Arabic study studio · References link to Doha Historical Dictionary, Almaany, Sharjah Historical Dictionary, Ejtaal Mawrid Reader &amp; Wiktionary.
+      </footer>
+
+      <PasteModal
+        open={pasteOpen}
+        loading={analyzing}
+        error={analyzeError}
+        activeEngineLabel={activeEngineLabel}
+        onClose={() => setPasteOpen(false)}
+        onSubmit={handleAnalyzeCustom}
+      />
+
+      <SettingsDrawer
+        mode={drawerMode}
+        settings={settings}
+        history={history}
+        onClose={() => setDrawerMode(null)}
+        onUpdateSettings={handleUpdateSettings}
+        onSelectHistory={(item) => {
+          setBasePassage(item);
+          setSelectedTokenId(item.tokens[0]?.id || null);
+          setActiveLogicNode(null);
+          setNotice("Loaded from local analysis history.");
+        }}
+        onDeleteHistory={(hash) => setHistory(deleteFromHistory(hash))}
+      />
+    </>
   );
 }
