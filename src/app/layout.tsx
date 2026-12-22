@@ -5,14 +5,23 @@ import {
   IBM_Plex_Sans,
   IBM_Plex_Sans_Arabic,
   Newsreader,
+  Noto_Naskh_Arabic,
 } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 
 const amiri = Amiri({
   subsets: ["arabic", "latin"],
   weight: ["400", "700"],
   variable: "--font-amiri",
+  display: "swap",
+});
+
+const notoNaskh = Noto_Naskh_Arabic({
+  subsets: ["arabic"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-noto-naskh",
   display: "swap",
 });
 
@@ -45,9 +54,9 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Bayān Lab — Classical Arabic Root, Iʿrāb & Manṭiq Reader",
+  title: "Bayān Lab — Classical Arabic Root, Iʿrāb, Ṣarf & Manṭiq Studio",
   description:
-    "Paste any classical or modern Arabic text for interactive morphological parsing, root family graphs, iʿrāb explanations, manṭiq argument structure, SM-2 drills, and direct links to Doha Historical Dictionary, Almaany, Ejtaal, and Wiktionary.",
+    "Offline-first classical Arabic study studio for interactive morphological parsing, Form I–X ṣarf matrices, root families, iʿrāb quizzes, manṭiq argument structure, SM-2 drills, and live dictionary integrations.",
 };
 
 const themeInitScript = `
@@ -67,14 +76,17 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${amiri.variable} ${plexArabic.variable} ${newsreader.variable} ${plexSans.variable} ${plexMono.variable}`}
+      className={`${amiri.variable} ${notoNaskh.variable} ${plexArabic.variable} ${newsreader.variable} ${plexSans.variable} ${plexMono.variable}`}
       suppressHydrationWarning
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <ServiceWorkerRegistrar />
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );

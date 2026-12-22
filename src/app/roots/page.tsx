@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, Search } from "lucide-react";
+import Link from "next/link";
+import { ExternalLink, Search, Table2 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { CLASSICAL_LEXICON } from "@/lib/arabic/lexicon";
 import { CURATED_PASSAGES } from "@/lib/curated/passages";
@@ -14,7 +15,9 @@ interface AggregatedRoot {
   coreMeaning: string;
   semanticField: string;
   classicalNote?: string;
+  furuqNote?: string;
   dialectBridge?: string;
+  urduCognates?: string;
   forms: Set<string>;
   sources: Set<string>;
 }
@@ -65,7 +68,9 @@ export default function RootsPage() {
         coreMeaning: item.coreMeaning,
         semanticField: item.semanticField,
         classicalNote: item.classicalNote,
+        furuqNote: item.furuqNote,
         dialectBridge: item.dialectBridge,
+        urduCognates: item.urduCognates,
         forms: new Set(item.derivatives.map((d) => d.voweled)),
         sources: new Set(["Curated Lexicon"]),
       });
@@ -116,6 +121,8 @@ export default function RootsPage() {
       if (item.root.includes(qNorm)) return true;
       if (item.coreMeaning.toLowerCase().includes(qLower)) return true;
       if (item.semanticField.toLowerCase().includes(qLower)) return true;
+      if (item.urduCognates?.toLowerCase().includes(qLower)) return true;
+      if (item.furuqNote?.toLowerCase().includes(qLower)) return true;
       return Array.from(item.forms).some((f) => lightNormalize(f).includes(qNorm));
     });
   }, [allRoots, query, fieldFilter]);
@@ -130,7 +137,7 @@ export default function RootsPage() {
             <div className="hero-eyebrow">Lexical Atlas · جُذُور</div>
             <h1 className="hero-title">Arabic Root Explorer</h1>
             <p className="hero-sub">
-              Browse {allRoots.length} triliteral and quadriliteral roots gathered from the built-in classical lexicon, curated passages, and texts you&apos;ve analyzed — each linked straight to Doha Historical Dictionary and Almaany.
+              Browse {allRoots.length} offline roots with Urdu cognates, classical furūq distinctions, Form I–X ṣarf matrices, and direct links to Doha Historical Dictionary, al-nuqta, and Almaany.
             </p>
           </div>
         </div>
@@ -143,7 +150,7 @@ export default function RootsPage() {
               className="text-input"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search root (e.g. كتب or عزم) or meaning (e.g. logic)..."
+              placeholder="Search root (كتب), meaning (logic), or Urdu cognate (hikmat)…"
             />
           </div>
           <select
@@ -168,37 +175,34 @@ export default function RootsPage() {
           {filtered.map((item) => {
             const links = buildDictionaryLinks({ word: item.root, root: item.root });
             const doha = links.find((l) => l.id === "doha");
-            const almaany = links.find((l) => l.id === "almaany-en");
+            const nuqta = links.find((l) => l.id === "al-nuqta");
             return (
               <article key={item.root} className="root-card">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                  <div>
-                    <div className="root-letters">{formatRootSpaced(item.root)}</div>
-                    <div style={{ fontSize: 11.5, color: "var(--accent-emerald)", fontWeight: 600, marginTop: 2 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                    <div className="root-letters" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>
+                      {formatRootSpaced(item.root)}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "var(--accent-emerald)", fontWeight: 600, textAlign: "right" }}>
                       {item.semanticField}
                     </div>
                   </div>
-                  <div style={{ display: "flex", gap: 6 }}>
+                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+                    <Link
+                      href={`/sarf?root=${encodeURIComponent(item.root)}`}
+                      className="badge badge-verified"
+                      title="Open Form I–X Ṣarf Matrix"
+                    >
+                      <Table2 size={10} /> Ṣarf
+                    </Link>
                     {doha && (
-                      <a
-                        href={doha.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="badge badge-local"
-                        title="Doha Historical Dictionary"
-                      >
+                      <a href={doha.url} target="_blank" rel="noopener noreferrer" className="badge badge-local" title="Doha Historical Dictionary">
                         Doha <ExternalLink size={10} />
                       </a>
                     )}
-                    {almaany && (
-                      <a
-                        href={almaany.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="badge badge-ai"
-                        title="Almaany AR→EN"
-                      >
-                        Almaany <ExternalLink size={10} />
+                    {nuqta && (
+                      <a href={nuqta.url} target="_blank" rel="noopener noreferrer" className="badge badge-ai" title="al-nuqta Classical Lexicons">
+                        Lexicon <ExternalLink size={10} />
                       </a>
                     )}
                   </div>
@@ -215,6 +219,18 @@ export default function RootsPage() {
                     </span>
                   ))}
                 </div>
+
+                {item.furuqNote && (
+                  <p style={{ margin: 0, fontSize: 12, color: "var(--accent-amber)", lineHeight: 1.48 }}>
+                    <strong>Furūq:</strong> {item.furuqNote}
+                  </p>
+                )}
+
+                {item.urduCognates && (
+                  <p style={{ margin: 0, fontSize: 11.8, color: "var(--accent-emerald)", lineHeight: 1.45 }}>
+                    <strong>Urdu:</strong> {item.urduCognates}
+                  </p>
+                )}
 
                 {item.classicalNote && (
                   <p style={{ margin: 0, fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>

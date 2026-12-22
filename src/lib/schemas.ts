@@ -151,10 +151,18 @@ export interface TokenOverride {
   updatedAt: string;
 }
 
+export type ArabicFontChoice = "amiri" | "noto-naskh" | "plex-arabic";
+
 export interface UserSettings {
   preferredProvider: "auto" | "local" | "gemini" | "openai";
   geminiApiKey: string;
   openaiApiKey: string;
   showPosColors: boolean;
+  showCaseColors: boolean;
+  showInlineRoots: boolean;
+  showUrduBridges: boolean;
   tashkilMode: "raw" | "endings" | "full";
+  arabicFont: ArabicFontChoice;
+  arabicFontSize: number;
+  arabicLineHeight: number;
 }

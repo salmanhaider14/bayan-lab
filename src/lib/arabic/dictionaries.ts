@@ -3,6 +3,7 @@
  * Uses verified URL structures without scraping or bypassing access controls.
  */
 
+import { arabicToBuckwalter } from "./buckwalter";
 import { compactRoot, stripTashkil } from "./normalize";
 
 export interface DictionaryLink {
@@ -24,6 +25,7 @@ export function buildDictionaryLinks(params: {
   const cleanRoot = compactRoot(params.root);
   const encWord = encodeURIComponent(cleanWord);
   const encRoot = encodeURIComponent(cleanRoot || cleanWord);
+  const bwRoot = cleanRoot ? encodeURIComponent(arabicToBuckwalter(cleanRoot)) : "";
 
   const links: DictionaryLink[] = [];
 
@@ -35,6 +37,17 @@ export function buildDictionaryLinks(params: {
       arabicName: "معجم الدوحة التاريخي",
       subtitle: "Historical usage & semantic evolution by root",
       url: `https://www.dohadictionary.org/root/${encRoot}`,
+      queryUsed: cleanRoot,
+      kind: "root",
+    });
+
+    // Verified open classical lexicon & Semitic cognates portal (Ibn Faris, Lisan, Lane, Raghib)
+    links.push({
+      id: "al-nuqta",
+      name: "al-nuqta Lexicon",
+      arabicName: "معاجم التراث + اللغات السامية",
+      subtitle: "Ibn Fāris, Lisān al-ʿArab, Lane & Semitic cognates",
+      url: `https://al-nuqta.com/dictionary/${bwRoot}`,
       queryUsed: cleanRoot,
       kind: "root",
     });
@@ -72,13 +85,23 @@ export function buildDictionaryLinks(params: {
   });
 
   links.push({
-    id: "wiktionary",
-    name: "Wiktionary",
-    arabicName: "ويكاموس",
-    subtitle: "Etymology, roots & inflection tables",
-    url: `https://en.wiktionary.org/wiki/${encWord}#Arabic`,
-    queryUsed: cleanWord,
-    kind: "word",
+    id: "hans-wehr",
+    name: "Hans Wehr Online",
+    arabicName: "هانز فير (حديث)",
+    subtitle: "Fast root-based Hans Wehr web reader",
+    url: "https://hanswehr.app/",
+    queryUsed: cleanRoot || cleanWord,
+    kind: "portal",
+  });
+
+  links.push({
+    id: "asd",
+    name: "Arabic Student's Dict.",
+    arabicName: "قاموس الطالب (هانز فير)",
+    subtitle: "Searchable Hans Wehr root explorer",
+    url: "https://www.arabicstudentsdictionary.com/",
+    queryUsed: cleanRoot || cleanWord,
+    kind: "portal",
   });
 
   links.push({
@@ -102,13 +125,13 @@ export function buildDictionaryLinks(params: {
   });
 
   links.push({
-    id: "asd",
-    name: "Arabic Student's Dict.",
-    arabicName: "قاموس الطالب (هانز فير)",
-    subtitle: "Searchable Hans Wehr root explorer",
-    url: "https://www.arabicstudentsdictionary.com/",
-    queryUsed: cleanRoot || cleanWord,
-    kind: "portal",
+    id: "wiktionary",
+    name: "Wiktionary",
+    arabicName: "ويكاموس",
+    subtitle: "Etymology, roots & inflection tables",
+    url: `https://en.wiktionary.org/wiki/${encWord}#Arabic`,
+    queryUsed: cleanWord,
+    kind: "word",
   });
 
   return links;

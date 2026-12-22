@@ -1,5 +1,6 @@
 import { AnalysisResult, TokenAnalysis } from "../schemas";
 import { stableHash, stripTashkil } from "../arabic/normalize";
+import { EXTRA_CURATED_PASSAGES } from "./passages-extra";
 
 type TokenSeed = Omit<
   TokenAnalysis,
@@ -851,6 +852,7 @@ export const CURATED_PASSAGES: AnalysisResult[] = [
       },
     ],
   }),
+  ...EXTRA_CURATED_PASSAGES,
 ];
 
 export function findCuratedPassageByText(rawText: string): AnalysisResult | null {

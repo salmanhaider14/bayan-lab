@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Sparkles } from "lucide-react";
 import { CURATED_PASSAGES } from "@/lib/curated/passages";
 import {
@@ -69,6 +69,7 @@ export default function HomePage() {
   const [drawerMode, setDrawerMode] = useState<"settings" | "history" | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [quizHidingAnswer, setQuizHidingAnswer] = useState(false);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
@@ -98,22 +99,98 @@ export default function HomePage() {
     if (settings.preferredProvider === "openai" && settings.openaiApiKey) return "OpenAI gpt-4o-mini (BYO key)";
     if (settings.geminiApiKey) return "Gemini 2.5 Flash (BYO key)";
     if (settings.openaiApiKey) return "OpenAI gpt-4o-mini (BYO key)";
-    return "Local Morphological Stemmer (no API key needed)";
+    return "Local Morphological Stemmer (offline, no key needed)";
   }, [settings]);
 
-  const handleSelectCurated = (item: AnalysisResult) => {
+  const handleSelectCurated = useCallback((item: AnalysisResult) => {
     setBasePassage(item);
     setActiveLogicNode(null);
     setNotice(null);
-    // Pre-select an illuminating token
-    const interesting = item.tokens.find((t) => t.root && t.balaghaNote) || item.tokens.find((t) => t.root) || item.tokens[0];
+    setQuizHidingAnswer(false);
+    const interesting =
+      item.tokens.find((t) => t.root && t.balaghaNote) ||
+      item.tokens.find((t) => t.root) ||
+      item.tokens[0];
     setSelectedTokenId(interesting?.id || null);
-  };
+  }, []);
 
-  const handleUpdateSettings = (next: UserSettings) => {
+  const handleSelectCuratedId = useCallback(
+    (passageId: string) => {
+      const found = CURATED_PASSAGES.find((p) => p.id === passageId);
+      if (found) handleSelectCurated(found);
+    },
+    [handleSelectCurated]
+  );
+
+  const handleUpdateSettings = useCallback((next: UserSettings) => {
     setSettings(next);
     saveSettings(next);
-  };
+  }, []);
+
+  const handleSaveCard = useCallback(
+    (token: TokenAnalysis, cardType: "root" | "irab" | "meaning" | "pattern"): boolean => {
+      const contextLine = passage.tokens
+        .filter((t) => t.lineIndex === token.lineIndex)
+        .map((t) => t.voweled)
+        .join(" ");
+      const card = buildCardFromToken({
+        token,
+        contextLine,
+        passageTitle: passage.title,
+        cardType,
+      });
+      const { cards, added } = addReviewCard(card);
+      const now = Date.now();
+      setDueCount(cards.filter((c) => new Date(c.dueAt).getTime() <= now).length);
+      return added;
+    },
+    [passage.title, passage.tokens]
+  );
+
+  // RTL-aware keyboard shortcuts for rapid study
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (pasteOpen || drawerMode) return;
+
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        const idx = passage.tokens.findIndex((t) => t.id === selectedTokenId);
+        // RTL: ArrowLeft advances forward to the next Arabic word
+        const delta = e.key === "ArrowLeft" ? 1 : -1;
+        const nextIdx =
+          idx === -1
+            ? 0
+            : (idx + delta + passage.tokens.length) % passage.tokens.length;
+        setSelectedTokenId(passage.tokens[nextIdx]?.id || null);
+      } else if (e.key === "1") {
+        handleUpdateSettings({ ...settings, tashkilMode: "raw" });
+      } else if (e.key === "2") {
+        handleUpdateSettings({ ...settings, tashkilMode: "endings" });
+      } else if (e.key === "3") {
+        handleUpdateSettings({ ...settings, tashkilMode: "full" });
+      } else if (e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        setAnalyzeError(null);
+        setPasteOpen(true);
+      } else if (e.key.toLowerCase() === "s" && selectedToken) {
+        handleSaveCard(selectedToken, selectedToken.root ? "root" : "meaning");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    drawerMode,
+    handleSaveCard,
+    handleUpdateSettings,
+    passage.tokens,
+    pasteOpen,
+    selectedToken,
+    selectedTokenId,
+    settings,
+  ]);
 
   const handleAnalyzeCustom = async (payload: {
     text: string;
@@ -157,7 +234,6 @@ export default function HomePage() {
       }
       setPasteOpen(false);
     } catch (err) {
-      // Seamless offline fallback so custom text analysis always works even without server POST access
       if (!settings.geminiApiKey.trim() && !settings.openaiApiKey.trim()) {
         const localResult = analyzeLocally(payload.text, {
           title: payload.title,
@@ -178,26 +254,6 @@ export default function HomePage() {
     }
   };
 
-  const handleSaveCard = (
-    token: TokenAnalysis,
-    cardType: "root" | "irab" | "meaning" | "pattern"
-  ): boolean => {
-    const contextLine = passage.tokens
-      .filter((t) => t.lineIndex === token.lineIndex)
-      .map((t) => t.voweled)
-      .join(" ");
-    const card = buildCardFromToken({
-      token,
-      contextLine,
-      passageTitle: passage.title,
-      cardType,
-    });
-    const { cards, added } = addReviewCard(card);
-    const now = Date.now();
-    setDueCount(cards.filter((c) => new Date(c.dueAt).getTime() <= now).length);
-    return added;
-  };
-
   const handleSaveOverride = (token: TokenAnalysis, override: TokenOverride) => {
     const key = `${passage.hash}:${token.position}`;
     const next = saveTokenOverride(key, override);
@@ -211,15 +267,16 @@ export default function HomePage() {
         historyCount={history.length}
         onOpenHistory={() => setDrawerMode("history")}
         onOpenSettings={() => setDrawerMode("settings")}
+        onSelectCuratedId={handleSelectCuratedId}
       />
 
       <main className="page-container">
-        <div className="studio-hero">
+        <div className="studio-hero no-print">
           <div>
-            <div className="hero-eyebrow">Classical Arabic Morphology · Iʿrāb · Manṭiq</div>
+            <div className="hero-eyebrow">Classical Arabic Morphology · Iʿrāb · Ṣarf · Manṭiq</div>
             <h1 className="hero-title">Read Arabic like a formal system.</h1>
             <p className="hero-sub">
-              Paste any prose, poetry, or logical text to unpack roots, patterns, grammatical roles, and argument structure — with one-click lookups into Doha Historical Dictionary, Almaany, Ejtaal, and Wiktionary.
+              Paste any prose, poetry, or logical text to unpack roots, Form I–X patterns, grammatical roles, and argument structure — offline out of the box, with live lookups into Doha, al-nuqta, Almaany, Hans Wehr, Ejtaal, and Wiktionary.
             </p>
           </div>
           <div className="hero-actions">
@@ -241,12 +298,12 @@ export default function HomePage() {
               onClick={() => setDrawerMode("settings")}
             >
               <Sparkles size={14} />
-              <span>AI Engine</span>
+              <span>AI &amp; Backup</span>
             </button>
           </div>
         </div>
 
-        <div className="passage-strip" role="list" aria-label="Curated Classical Library">
+        <div className="passage-strip no-print" role="list" aria-label="Curated Classical Library">
           {CURATED_PASSAGES.map((item) => {
             const isActive = basePassage.id === item.id;
             return (
@@ -275,17 +332,13 @@ export default function HomePage() {
               passage={passage}
               selectedTokenId={selectedTokenId}
               onSelectToken={(tok) => setSelectedTokenId(tok.id)}
-              tashkilMode={settings.tashkilMode}
-              onChangeTashkilMode={(tashkilMode) =>
-                handleUpdateSettings({ ...settings, tashkilMode })
-              }
-              showPosColors={settings.showPosColors}
-              onTogglePosColors={() =>
-                handleUpdateSettings({ ...settings, showPosColors: !settings.showPosColors })
-              }
+              settings={settings}
+              onUpdateSettings={handleUpdateSettings}
               activeLogicNode={activeLogicNode}
               notice={notice}
               onOpenSettings={() => setDrawerMode("settings")}
+              onSaveCard={handleSaveCard}
+              onQuizSpoilerChange={setQuizHidingAnswer}
             />
 
             <LogicPanel
@@ -295,19 +348,34 @@ export default function HomePage() {
             />
           </div>
 
-          <WordInspector
-            key={`${passage.hash}-${selectedToken?.id ?? "empty"}`}
-            passage={passage}
-            token={selectedToken}
-            onSelectToken={(tok) => setSelectedTokenId(tok.id)}
-            onSaveCard={handleSaveCard}
-            onSaveOverride={handleSaveOverride}
-          />
+          {quizHidingAnswer ? (
+            <aside className="card-panel inspector-sticky" aria-label="Word Inspector hidden during quiz">
+              <div className="inspector-empty">
+                <div className="inspector-empty-ar">؟</div>
+                <h3 style={{ margin: "0 0 6px", fontFamily: "var(--font-serif)", fontSize: 19 }}>
+                  Answer hidden during quiz
+                </h3>
+                <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55 }}>
+                  Choose <strong>Rafʿ</strong>, <strong>Naṣb</strong>, <strong>Jarr</strong>, <strong>Jazm</strong>, or <strong>Mabnī</strong> in the reader to reveal the full morphological &amp; iʿrāb breakdown.
+                </p>
+              </div>
+            </aside>
+          ) : (
+            <WordInspector
+              key={`${passage.hash}-${selectedToken?.id ?? "empty"}`}
+              passage={passage}
+              token={selectedToken}
+              showUrduBridges={settings.showUrduBridges}
+              onSelectToken={(tok) => setSelectedTokenId(tok.id)}
+              onSaveCard={handleSaveCard}
+              onSaveOverride={handleSaveOverride}
+            />
+          )}
         </div>
       </main>
 
-      <footer className="app-footer">
-        Bayān Lab · Open-source classical Arabic study studio · References link to Doha Historical Dictionary, Almaany, Sharjah Historical Dictionary, Ejtaal Mawrid Reader &amp; Wiktionary.
+      <footer className="app-footer no-print">
+        Bayān Lab · Offline-first classical Arabic study studio · References link to Doha Historical Dictionary, al-nuqta Classical Lexicons, Almaany, Hans Wehr, Sharjah Historical Dictionary, Ejtaal Mawrid Reader &amp; Wiktionary.
       </footer>
 
       <PasteModal
@@ -332,6 +400,13 @@ export default function HomePage() {
           setNotice("Loaded from local analysis history.");
         }}
         onDeleteHistory={(hash) => setHistory(deleteFromHistory(hash))}
+        onDataImported={(restored) => {
+          setHistory(restored.history);
+          setSettings(restored.settings);
+          setOverrides(loadOverrides());
+          const cards = loadReviewCards();
+          setDueCount(cards.filter((c) => new Date(c.dueAt).getTime() <= Date.now()).length);
+        }}
       />
     </>
   );

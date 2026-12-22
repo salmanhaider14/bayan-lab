@@ -1,6 +1,7 @@
 /**
  * Browser localStorage helpers for history, SM-2 review deck,
- * manual token parse overrides, and BYO API key settings.
+ * manual token parse overrides, BYO API key settings, reading customization,
+ * and full JSON export/import backup.
  */
 
 import { AnalysisResult, ReviewCard, TokenOverride, UserSettings } from "./schemas";
@@ -19,7 +20,13 @@ export const DEFAULT_SETTINGS: UserSettings = {
   geminiApiKey: "",
   openaiApiKey: "",
   showPosColors: true,
+  showCaseColors: false,
+  showInlineRoots: false,
+  showUrduBridges: true,
   tashkilMode: "full",
+  arabicFont: "amiri",
+  arabicFontSize: 32,
+  arabicLineHeight: 2.35,
 };
 
 function canUseStorage(): boolean {
@@ -39,7 +46,7 @@ export function loadHistory(): AnalysisResult[] {
 export function saveToHistory(result: AnalysisResult): AnalysisResult[] {
   if (!canUseStorage()) return [result];
   const existing = loadHistory().filter((item) => item.hash !== result.hash);
-  const next = [result, ...existing].slice(0, 25);
+  const next = [result, ...existing].slice(0, 40);
   try {
     localStorage.setItem(KEYS.history, JSON.stringify(next));
   } catch {
@@ -146,4 +153,67 @@ export function loadTheme(): "light" | "dark" {
 export function saveTheme(theme: "light" | "dark"): void {
   if (!canUseStorage()) return;
   localStorage.setItem(KEYS.theme, theme);
+}
+
+export interface BayanBackupBundle {
+  version: 1;
+  exportedAt: string;
+  history: AnalysisResult[];
+  cards: ReviewCard[];
+  overrides: Record<string, TokenOverride>;
+  settings: Omit<UserSettings, "geminiApiKey" | "openaiApiKey">;
+}
+
+export function exportAllDataAsJson(): string {
+  const s = loadSettings();
+  const bundle: BayanBackupBundle = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    history: loadHistory(),
+    cards: loadReviewCards(),
+    overrides: loadOverrides(),
+    settings: {
+      preferredProvider: s.preferredProvider,
+      showPosColors: s.showPosColors,
+      showCaseColors: s.showCaseColors,
+      showInlineRoots: s.showInlineRoots,
+      showUrduBridges: s.showUrduBridges,
+      tashkilMode: s.tashkilMode,
+      arabicFont: s.arabicFont,
+      arabicFontSize: s.arabicFontSize,
+      arabicLineHeight: s.arabicLineHeight,
+    },
+  };
+  return JSON.stringify(bundle, null, 2);
+}
+
+export function importAllDataFromJson(jsonText: string): {
+  history: AnalysisResult[];
+  cards: ReviewCard[];
+  overrides: Record<string, TokenOverride>;
+  settings: UserSettings;
+} {
+  const parsed = JSON.parse(jsonText) as Partial<BayanBackupBundle>;
+  if (parsed.version !== 1) {
+    throw new Error("Unsupported backup format version.");
+  }
+  const history = Array.isArray(parsed.history) ? parsed.history : loadHistory();
+  const cards = Array.isArray(parsed.cards) ? parsed.cards : loadReviewCards();
+  const overrides = parsed.overrides && typeof parsed.overrides === "object" ? parsed.overrides : loadOverrides();
+  const currentSettings = loadSettings();
+  const settings: UserSettings = {
+    ...currentSettings,
+    ...(parsed.settings || {}),
+    geminiApiKey: currentSettings.geminiApiKey,
+    openaiApiKey: currentSettings.openaiApiKey,
+  };
+
+  if (canUseStorage()) {
+    localStorage.setItem(KEYS.history, JSON.stringify(history));
+    localStorage.setItem(KEYS.cards, JSON.stringify(cards));
+    localStorage.setItem(KEYS.overrides, JSON.stringify(overrides));
+    localStorage.setItem(KEYS.settings, JSON.stringify(settings));
+  }
+
+  return { history, cards, overrides, settings };
 }

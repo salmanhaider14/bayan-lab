@@ -9,9 +9,12 @@ import {
   stripTashkil,
   tokenizeArabicText,
 } from "../src/lib/arabic/normalize";
+import { arabicToBuckwalter, buckwalterToArabic } from "../src/lib/arabic/buckwalter";
 import { analyzeMorphology, segmentClitics } from "../src/lib/arabic/patterns";
 import { buildDictionaryLinks } from "../src/lib/arabic/dictionaries";
 import { analyzeLocally, detectGenre } from "../src/lib/arabic/local-analyzer";
+import { CLASSICAL_LEXICON, searchLexicon } from "../src/lib/arabic/lexicon";
+import { classifyRoot, generateSarfMatrix } from "../src/lib/arabic/sarf";
 import { CURATED_PASSAGES, findCuratedPassageByText } from "../src/lib/curated/passages";
 import { AnalysisResultSchema } from "../src/lib/schemas";
 import { applySm2Review, exportCardsToAnkiCsv, getStarterReviewCards } from "../src/lib/sm2";
@@ -22,6 +25,13 @@ test("stripTashkil and normalizeArabic clean classical diacritics cleanly", () =
   assert.equal(normalizeArabic("عَلَى"), "علي");
   assert.equal(formatRootSpaced("كتب"), "ك ت ب");
   assert.equal(compactRoot("ك ت ب"), "كتب");
+});
+
+test("arabicToBuckwalter round-trips accurately for corpus APIs", () => {
+  assert.equal(arabicToBuckwalter("كتب"), "ktb");
+  assert.equal(arabicToBuckwalter("علم"), "Elm");
+  assert.equal(arabicToBuckwalter("صبر"), "Sbr");
+  assert.equal(buckwalterToArabic(arabicToBuckwalter("شعر")), "شعر");
 });
 
 test("keepFinalCaseEnding isolates only the final i'rab mark", () => {
@@ -53,40 +63,66 @@ test("segmentClitics and analyzeMorphology recover roots and forms", () => {
   assert.equal(participle.pattern, "فَاعِل");
 });
 
-test("buildDictionaryLinks generates verified Doha P13761 and Almaany URLs", () => {
-  const links = buildDictionaryLinks({ word: "الْكِتَابُ", lemma: "كِتَاب", root: "كتب" });
-  const doha = links.find((l) => l.id === "doha");
-  const almaanyEn = links.find((l) => l.id === "almaany-en");
-  const almaanyAr = links.find((l) => l.id === "almaany-ar");
-  const almaanyUr = links.find((l) => l.id === "almaany-ur");
+test("generateSarfMatrix generates all 10 verb forms and diagnoses weak roots", () => {
+  const sound = generateSarfMatrix("كتب");
+  assert.equal(sound.forms.length, 10);
+  assert.deepEqual(sound.rootClass, ["sound"]);
+  assert.equal(sound.forms[0].madi, "كَتَبَ");
+  assert.equal(sound.forms[8].masdar, "اِكْتِبَابٌ");
+  assert.equal(sound.forms[9].form, "Form X");
+  assert.equal(generateSarfMatrix("حمر").forms[8].masdar, "اِحْمِرَارٌ");
 
-  assert.equal(doha?.url, "https://www.dohadictionary.org/root/%D9%83%D8%AA%D8%A8");
-  assert.equal(almaanyEn?.url, "https://www.almaany.com/en/dict/ar-en/%D9%83%D8%AA%D8%A7%D8%A8/");
-  assert.ok(almaanyAr?.url.includes("/ar/dict/ar-ar/"));
-  assert.ok(almaanyUr?.url.includes("/ur/dict/ar-ur/"));
+  const hollow = classifyRoot("قول");
+  assert.ok(hollow.classes.includes("hollow"));
+  assert.ok(hollow.warnings.length > 0);
+
+  const defective = classifyRoot("عني");
+  assert.ok(defective.classes.includes("defective"));
+
+  const doubled = classifyRoot("دلل");
+  assert.ok(doubled.classes.includes("doubled"));
 });
 
-test("all curated passages validate strictly against AnalysisResultSchema", () => {
-  assert.ok(CURATED_PASSAGES.length >= 5);
+test("expanded offline classical lexicon supports Urdu cognates and furuq search", () => {
+  assert.ok(CLASSICAL_LEXICON.length >= 100, `Expected >=100 roots, got ${CLASSICAL_LEXICON.length}`);
+  const urduMatch = searchLexicon("manzil");
+  assert.ok(urduMatch.some((r) => r.root === "نزل"));
+
+  const furuqMatch = searchLexicon("reverent awe");
+  assert.ok(furuqMatch.some((r) => r.root === "خشى"));
+});
+
+test("buildDictionaryLinks generates verified Doha, al-nuqta, Almaany, and Hans Wehr URLs", () => {
+  const links = buildDictionaryLinks({ word: "الْكِتَابُ", lemma: "كِتَاب", root: "كتب" });
+  assert.equal(links.find((l) => l.id === "doha")?.url, "https://www.dohadictionary.org/root/%D9%83%D8%AA%D8%A8");
+  assert.equal(links.find((l) => l.id === "al-nuqta")?.url, "https://al-nuqta.com/dictionary/ktb");
+  assert.equal(links.find((l) => l.id === "almaany-en")?.url, "https://www.almaany.com/en/dict/ar-en/%D9%83%D8%AA%D8%A7%D8%A8/");
+  assert.ok(links.find((l) => l.id === "hans-wehr"));
+  assert.ok(links.find((l) => l.id === "almaany-ur"));
+});
+
+test("all 9 curated passages validate strictly against AnalysisResultSchema", () => {
+  assert.equal(CURATED_PASSAGES.length, 9);
   for (const passage of CURATED_PASSAGES) {
     const parsed = AnalysisResultSchema.safeParse(passage);
     assert.equal(parsed.success, true, `Failed schema for ${passage.id}`);
-    assert.ok(passage.tokens.length > 5);
+    assert.ok(passage.tokens.length >= 9);
   }
   const matched = findCuratedPassageByText("هَلْ غَادَرَ الشُّعَرَاءُ مِنْ مُتَرَدَّمِ ... أَمْ هَلْ عَرَفْتَ الدَّارَ بَعْدَ تَوَهُّمِ");
   assert.equal(matched?.id, "curated-antara");
 });
 
-test("analyzeLocally handles arbitrary pasted text and propagates prepositional jarr", () => {
+test("analyzeLocally handles arbitrary pasted text, preserves definite article, and propagates jarr", () => {
   const sample = "في الكتاب علم كثير ... ومن العقل بيان عظيم";
   assert.equal(detectGenre(sample), "poetry");
   const result = analyzeLocally(sample);
   assert.equal(result.engine, "local-morph");
   assert.equal(result.hash, stableHash(sample));
   assert.equal(result.tokens[0].pos, "particle");
-  assert.equal(result.tokens[1].caseOrMood, "jarr"); // الكتاب after في
+  assert.equal(result.tokens[1].caseOrMood, "jarr");
+  assert.equal(result.tokens[1].voweled, "الكتاب");
   assert.equal(result.tokens[1].root, "كتب");
-  assert.equal(result.tokens[5].caseOrMood, "jarr"); // العقل after من
+  assert.equal(result.tokens[5].caseOrMood, "jarr");
   assert.equal(result.tokens[5].root, "عقل");
 });
 

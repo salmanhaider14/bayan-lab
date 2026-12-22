@@ -1,58 +1,46 @@
 # Bayān Lab · مُخْتَبَرُ الْبَيَانِ
 
-A **Next.js (App Router, TypeScript)** classical Arabic reading studio for inspecting **roots (*jadhr*), morphological patterns (*awzān*), syntax (*iʿrāb*), rhetoric (*balāgha*), and logical structure (*manṭiq*)** — with one-click references into **Doha Historical Dictionary**, **Almaany**, **Sharjah Historical Dictionary**, **Ejtaal Mawrid Reader**, **Arabic Student's Dictionary (Hans Wehr)**, and live **Wiktionary** lookups.
-
-Works out of the box **with zero API key required** (curated hand-verified library + deterministic offline Arabic stemmer & classical lexicon), and upgrades cleanly to **grounded Gemini 2.5 Flash or OpenAI `gpt-4o-mini` parsing** when you configure an API key.
+An **offline-first Next.js (App Router, TypeScript)** classical Arabic study studio for inspecting **roots (*jadhr*), Form I–X verb paradigms (*ṣarf*), syntax (*iʿrāb*), rhetoric (*balāgha*), and logical structure (*manṭiq*)** — connecting seamlessly to open Arabic lexicons & corpora when online while staying 100% functional offline with **zero API key required**.
 
 ---
 
-## Features
+## What's Inside (v0.2)
 
-- **Paste Any Arabic Text → Instant Breakdown (`/`):** Paste classical prose, *abyāt* poetry (use `...` to split hemistichs), logical syllogisms, or modern *fuṣḥā* — or explore 5 hand-verified classical passages:
-  - **Al-Mutanabbī** — *ʿAlā Qadri Ahl al-ʿAzm* (root echoes, *muqābala*, *baḥr al-Ṭawīl*)
-  - **ʿAntara ibn Shaddād** — Opening of the *Muʿallaqa* (*min zāʾida*, *baḥr al-Kāmil*)
-  - **Al-Jāḥiẓ** — *Kitāb al-Ḥayawān* (*al-maʿānī maṭrūḥa fī al-ṭarīq*, *qaṣr* via *innamā*)
-  - **Classical *Manṭiq*** — First-figure categorical syllogism (*al-shakl al-awwal*)
-  - **Classical Maxim** — *Mīzān al-Bayān* (Form X *yastaqīmu*, *kāna* subjunctive, *ṭibāq*)
-- **Progressive *Tashkīl* Reader:** Toggle between **Unvoweled**, **Case Endings** (highlights *only* the final *iʿrāb* mark!), and **Full Tashkīl**.
-- **Shared-Root Illumination:** Click any word to instantly highlight every other word in the passage sharing its triliteral/quadriliteral root.
-- **Compiler-Style Word Inspector:**
-  - Proclitic / stem / suffix segmentation chips
-  - Root (*jadhr*) + passage siblings + related derivatives + dialect bridges
-  - Pattern (*wazn*), verb form (Form I–X), and semantic shift note
-  - Classical Arabic & English *iʿrāb* with confidence badges & scholarly alternatives
-  - Inline **local parse override** editor (saved to `localStorage`)
-  - Live **Wiktionary REST API** query button (`GET /api/lookup`)
-  - Verified deep links to **Doha Historical Dictionary** (`dohadictionary.org/root/<root>`, Wikidata P13761), **Almaany** (`AR→EN`, `AR→AR`, `AR→UR`), **Sharjah Historical Dictionary**, **Ejtaal Mawrid Reader**, **Wiktionary**, and **Arabic Student's Dictionary (Hans Wehr)**
-- **Interactive *Manṭiq* Structure & *Balāgha* Tabs:** Click any logical step (Claim / Premise / Contrast / Conclusion) to highlight its Arabic clause in the reader.
-- **Roots Explorer (`/roots`):** Searchable atlas combining the built-in classical lexicon, curated passages, and roots extracted from your own pasted history.
-- **SM-2 Spaced-Repetition Deck (`/review`):** Bookmark any word's meaning, root, or *iʿrāb* directly from the inspector; review with real SM-2 interval scheduling (`Again` / `Hard` / `Good` / `Easy`) and export to **Anki CSV**.
-- **Light Parchment & Dark Reading Lamp Themes** + **BYO API Keys** (stored strictly in browser `localStorage` or server env vars).
+- **Paste Any Arabic Text → Instant Breakdown (`/`):** Classical prose, *abyāt* poetry (use `...` to split hemistichs), logical syllogisms, or modern *fuṣḥā* — plus **9 hand-verified classical passages**:
+  1. **Al-Mutanabbī** — *ʿAlā Qadri Ahl al-ʿAzm* (*baḥr al-Ṭawīl*)
+  2. **ʿAntara ibn Shaddād** — *Muʿallaqa* opening (*min zāʾida*, *baḥr al-Kāmil*)
+  3. **Al-Jāḥiẓ** — *Kitāb al-Ḥayawān* (*al-maʿānī maṭrūḥa fī al-ṭarīq*)
+  4. **Classical *Manṭiq*** — First-figure categorical syllogism (*al-shakl al-awwal*)
+  5. **Classical Maxim** — *Mīzān al-Bayān*
+  6. **Imruʾ al-Qays** — *Muʿallaqa* opening (*qifā nabki*, *jawāb al-ṭalab*)
+  7. **Al-Mutanabbī** — *Idhā Ghāmarta fī Sharafin Marūm* (*baḥr al-Wāfir*)
+  8. **Ibn Khaldūn** — *Al-Muqaddima* (*al-insān madaniyyun bi-l-ṭabʿ*, Form VIII assimilation)
+  9. **Imām al-Shāfiʿī** — *Adab al-Munāẓara* (*raʾyī ṣawābun yaḥtamilu al-khaṭaʾ*)
+- **Interactive Form I–X *Ṣarf* Verb Matrix (`/sarf`):** Enter any triliteral root to generate Past, Present, Command, *Maṣdar*, Active & Passive Participles offline — with semantic shifts, root-class diagnostics (sound, hollow, assimilated, defective, doubled, hamzated), and direct dictionary links.
+- **Offline Quick Dictionary (`⌘ / Ctrl + K`):** Instant client-side search across **100+ classical roots**, English meanings, **Urdu cognates**, ***furūq* near-synonym distinctions**, curated passages, and live morphological root extraction for inflected words like `وبالبيان` or `الاستنباط`.
+- **Interactive *Iʿrāb* Quiz Mode:** Hide final case endings directly in the passage and test yourself on `rafʿ / naṣb / jarr / jazm / mabnī` with instant explanations, score tracking, and 1-click **"Save to SM-2"**.
+- **Typography & Study Customizer (`Aa`):** Switch between **Amiri**, **Noto Naskh Arabic**, and **IBM Plex Sans Arabic**; adjust font size & line height; toggle **inline root hints**, **case/mood color coding**, **POS underlines**, and **Urdu cognate bridges**; plus **Print Study Sheet** CSS (`@media print`).
+- **RTL-Aware Keyboard Shortcuts:** `←`/`→` steps through words right-to-left, `1`/`2`/`3` switches *tashkīl* modes, `S` saves the selected word to SM-2, `P` opens the Paste modal, `⌘/Ctrl+K` opens quick search.
+- **Roots Atlas (`/roots`):** Searchable offline root index with **Urdu cognates**, ***furūq*** notes, dialect bridges, Form I–X *Ṣarf* links, and roots extracted from your own reading history.
+- **SM-2 Spaced-Repetition Deck (`/review`):** Contextual Meaning/Root/*Iʿrāb*/Pattern cards with real SM-2 interval scheduling and **Anki CSV export**.
+- **Installable Offline PWA + Full JSON Backup:** Stale-while-revalidate service worker (`public/sw.js`), Web App Manifest (`/manifest.webmanifest`), live offline indicator pill, and full **Export / Import JSON Backup** (API keys excluded for safety).
 
 ---
 
-## Architecture
+## Public Dictionaries & Open Corpus Integrations
 
-```text
-src/
-├── app/
-│   ├── api/
-│   │   ├── analyze/route.ts    # Curated match -> cache -> Gemini/OpenAI -> offline fallback
-│   │   └── lookup/route.ts     # Live Wiktionary REST API + local lexicon + verified links
-│   ├── roots/page.tsx          # Roots Atlas across lexicon, library & user history
-│   ├── review/page.tsx         # SM-2 spaced repetition deck & Anki CSV export
-│   ├── globals.css             # Manuscript-modern design system (Vanilla CSS tokens)
-│   ├── layout.tsx              # Amiri, IBM Plex Sans Arabic, Newsreader, IBM Plex Sans/Mono
-│   └── page.tsx                # Main Interactive Studio
-├── components/                 # Focused client UI modules
-└── lib/
-    ├── arabic/                 # Pure TypeScript normalization, stemmer, particles, lexicon, links
-    ├── ai/analyze-llm.ts       # Grounded Gemini 2.5 Flash & OpenAI analyzers (Zod v4 validated)
-    ├── curated/passages.ts     # 5 hand-verified classical passages
-    ├── schemas.ts              # Strict Zod v4 schemas & types
-    ├── sm2.ts                  # SM-2 scheduler & Anki CSV exporter
-    └── storage.ts              # localStorage persistence (history, deck, overrides, BYO keys)
-```
+- **Live Multi-Source Lookup (`GET /api/lookup`, no API key required):**
+  - **al-nuqta Open Corpus API** (`al-nuqta.com/api/v1`) — classical lexicons (*Maqāyīs al-Lugha* by Ibn Fāris, *Mufradāt* by al-Rāghib, *Lisān al-ʿArab*, Lane's Lexicon) + **Semitic cognates** (Hebrew, Aramaic, Syriac, Akkadian) via Buckwalter root conversion
+  - **Qurani.ai Open Morphology API** (`api.qurani.ai`) — root occurrence counts & surface derivatives
+  - **Wiktionary REST API** (`en.wiktionary.org/api/rest_v1`) — live Arabic-English definitions
+  - Graceful caching & instant offline fallback to the built-in classical lexicon
+- **Verified One-Click Deep Links (zero scraping):**
+  - **Doha Historical Dictionary** (`dohadictionary.org/root/<root>`, Wikidata `P13761`)
+  - **al-nuqta Classical Lexicons** (`al-nuqta.com/dictionary/<buckwalter_root>`)
+  - **Almaany** (`AR→EN`, `AR→AR`, `AR→UR`)
+  - **Hans Wehr Online** (`hanswehr.app`) & **Arabic Student's Dictionary** (`arabicstudentsdictionary.com`)
+  - **Ejtaal Mawrid Reader** (`ejtaal.net/aa/`) & **Sharjah Historical Dictionary** (`almojam.org`)
+  - **Wiktionary**
 
 ---
 
@@ -63,42 +51,19 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Open `http://localhost:3000`. Works **immediately offline with no API key**.
 
-### Optional: Enable Live AI Parsing
+To optionally enable **grounded Gemini 2.5 Flash or OpenAI `gpt-4o-mini` parsing** for custom pasted texts:
+- Paste your key inside **Settings (⚙)** (stored strictly in browser `localStorage`), **or**
+- Copy `.env.example` to `.env.local` and set `GEMINI_API_KEY` or `OPENAI_API_KEY`.
 
-The app works immediately without any API key. To enable full contextual *tashkīl*, *iʿrāb*, translations, and *manṭiq* extraction on arbitrary pasted texts:
-
-- **Option A (in-browser):** Click **Settings (⚙)** and paste your Gemini API key (stored only in your browser's `localStorage`).
-- **Option B (server env):** Copy `.env.example` to `.env.local` and set `GEMINI_API_KEY` or `OPENAI_API_KEY`.
-
-### Tests & Verification
+### Verification
 
 ```bash
 npm test
 npm run lint
 npm run build
 ```
-
----
-
-## Public Dictionary & Reference Credits
-
-Deep links use respectful, verified public URLs without scraping:
-- **Doha Historical Dictionary of Arabic** — `https://www.dohadictionary.org/root/<root>` (Wikidata P13761)
-- **Almaany Dictionary** — `https://www.almaany.com/{en,ar,ur}/dict/ar-{en,ar,ur}/<word>/`
-- **Sharjah Historical Dictionary** — `https://www.almojam.org/`
-- **Ejtaal Mawrid Reader** — `https://ejtaal.net/aa/` (Lane's Lexicon, Hans Wehr, *Lisān al-ʿArab*)
-- **Arabic Student's Dictionary (Hans Wehr)** — `https://www.arabicstudentsdictionary.com/`
-- **Wiktionary REST API** — `https://en.wiktionary.org/api/rest_v1/page/definition/<word>`
-
----
-
-## Roadmap
-
-- Optional PostgreSQL + Prisma + `pgvector` sync for cross-device root graphs & shared verified passages
-- Audio recitation & dialect comparison packs (Levantine, Egyptian, Gulf, Iraqi)
-- Open-source morphological dictionary import (CAMeL / Aramorph-style tables) for deterministic candidate validation before LLM calls
 
 ## License
 

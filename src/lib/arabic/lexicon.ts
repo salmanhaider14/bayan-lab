@@ -6,13 +6,16 @@
  */
 
 import { compactRoot, lightNormalize } from "./normalize";
+import { EXTRA_CLASSICAL_LEXICON } from "./lexicon-extra";
 
 export interface LexiconRoot {
   root: string; // compact unspaced Arabic letters, e.g. "بين"
   coreMeaning: string;
   semanticField: string;
   classicalNote?: string;
+  furuqNote?: string;
   dialectBridge?: string;
+  urduCognates?: string;
   derivatives: Array<{
     lemma: string;
     voweled: string;
@@ -23,7 +26,7 @@ export interface LexiconRoot {
   }>;
 }
 
-export const CLASSICAL_LEXICON: LexiconRoot[] = [
+const CORE_CLASSICAL_LEXICON: LexiconRoot[] = [
   {
     root: "بين",
     coreMeaning: "clarity, distinction, separation, eloquence",
@@ -740,6 +743,32 @@ export const CLASSICAL_LEXICON: LexiconRoot[] = [
   },
 ];
 
+// Merge core + extended classical roots without duplicates (enriched metadata preserved)
+const mergedMap = new Map<string, LexiconRoot>();
+for (const entry of [...CORE_CLASSICAL_LEXICON, ...EXTRA_CLASSICAL_LEXICON]) {
+  const key = compactRoot(entry.root);
+  const existing = mergedMap.get(key);
+  if (!existing) {
+    mergedMap.set(key, entry);
+  } else {
+    mergedMap.set(key, {
+      ...existing,
+      classicalNote: existing.classicalNote || entry.classicalNote,
+      furuqNote: existing.furuqNote || entry.furuqNote,
+      dialectBridge: existing.dialectBridge || entry.dialectBridge,
+      urduCognates: existing.urduCognates || entry.urduCognates,
+      derivatives: [
+        ...existing.derivatives,
+        ...entry.derivatives.filter(
+          (ed) => !existing.derivatives.some((xd) => xd.lemma === ed.lemma && xd.voweled === ed.voweled)
+        ),
+      ],
+    });
+  }
+}
+
+export const CLASSICAL_LEXICON: LexiconRoot[] = Array.from(mergedMap.values());
+
 // Build fast lookup indices
 const ROOT_MAP = new Map<string, LexiconRoot>();
 const LEMMA_MAP = new Map<string, { rootEntry: LexiconRoot; derivative: LexiconRoot["derivatives"][number] }>();
@@ -767,16 +796,19 @@ export function lookupLexiconByWord(word: string): {
 
 export function searchLexicon(query: string): LexiconRoot[] {
   const q = lightNormalize(query).replace(/\s+/g, "").toLowerCase();
+  const qRaw = query.trim().toLowerCase();
   if (!q) return CLASSICAL_LEXICON;
   return CLASSICAL_LEXICON.filter((entry) => {
     const r = compactRoot(entry.root);
     if (r.includes(q)) return true;
-    if (entry.coreMeaning.toLowerCase().includes(query.toLowerCase())) return true;
-    if (entry.semanticField.toLowerCase().includes(query.toLowerCase())) return true;
+    if (entry.coreMeaning.toLowerCase().includes(qRaw)) return true;
+    if (entry.semanticField.toLowerCase().includes(qRaw)) return true;
+    if (entry.urduCognates?.toLowerCase().includes(qRaw)) return true;
+    if (entry.furuqNote?.toLowerCase().includes(qRaw)) return true;
     return entry.derivatives.some(
       (d) =>
         lightNormalize(d.lemma).includes(q) ||
-        d.gloss.toLowerCase().includes(query.toLowerCase())
+        d.gloss.toLowerCase().includes(qRaw)
     );
   });
 }

@@ -1485,3 +1485,326 @@ select:focus-visible {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* ── v0.2 Enhancements: Sarf Matrix, Cmd+K Palette, Quiz, Customizer, Print ── */
+.cmd-kbd {
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.token-wrap {
+  display: inline-block;
+  vertical-align: top;
+}
+
+.token-surface {
+  display: block;
+}
+
+.inline-root-hint {
+  display: block;
+  font-family: var(--font-arabic-ui);
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--text-muted);
+  text-align: center;
+  margin-top: -2px;
+  padding-bottom: 3px;
+  letter-spacing: 0.04em;
+}
+
+.token-btn.selected .inline-root-hint {
+  color: rgba(255, 253, 249, 0.85);
+}
+
+[data-theme="dark"] .token-btn.selected .inline-root-hint {
+  color: rgba(16, 22, 20, 0.82);
+}
+
+/* Case color coding tints */
+.case-tint-raf {
+  background: color-mix(in srgb, var(--accent-emerald) 10%, transparent);
+}
+.case-tint-nasb {
+  background: color-mix(in srgb, var(--accent-amber) 14%, transparent);
+}
+.case-tint-jarr {
+  background: color-mix(in srgb, var(--accent-lapis) 12%, transparent);
+}
+.case-tint-jazm {
+  background: color-mix(in srgb, var(--accent-terracotta) 12%, transparent);
+}
+
+.swatch-raf { background: var(--accent-emerald); height: 8px; width: 8px; border-radius: 99px; }
+.swatch-nasb { background: var(--accent-amber); height: 8px; width: 8px; border-radius: 99px; }
+.swatch-jarr { background: var(--accent-lapis); height: 8px; width: 8px; border-radius: 99px; }
+.swatch-jazm { background: var(--accent-terracotta); height: 8px; width: 8px; border-radius: 99px; }
+
+.btn-active-pill {
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald);
+  border-color: color-mix(in srgb, var(--accent-emerald) 45%, transparent);
+}
+
+/* Typography Customizer Popover */
+.type-popover {
+  position: absolute;
+  top: 42px;
+  right: 0;
+  z-index: 50;
+  width: 296px;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  padding: 13px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.passage-strip {
+  scrollbar-width: none;
+}
+
+.passage-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.popover-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.toggle-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+/* Interactive I'rab Quiz Banner */
+.quiz-banner {
+  margin: 0 24px 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--accent-lapis) 35%, transparent);
+  background: var(--accent-lapis-soft);
+}
+
+.quiz-options {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.quiz-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: all 0.14s ease;
+}
+
+.quiz-opt:hover:not(:disabled) {
+  border-color: var(--accent-primary);
+  transform: translateY(-1px);
+}
+
+.quiz-opt.correct {
+  border-color: var(--accent-emerald);
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald);
+}
+
+.quiz-opt.wrong {
+  border-color: var(--accent-terracotta);
+  background: var(--accent-terracotta-soft);
+  color: var(--accent-terracotta);
+}
+
+/* Command Palette (Cmd+K) */
+.cmd-card {
+  max-width: 620px;
+  overflow: hidden;
+}
+
+.cmd-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.cmd-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+.cmd-input:focus {
+  outline: none;
+}
+
+.cmd-body {
+  padding: 16px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: 66vh;
+  overflow-y: auto;
+}
+
+.cmd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cmd-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  transition: all 0.13s ease;
+}
+
+.cmd-row:hover {
+  border-color: var(--accent-primary);
+  background: var(--accent-emerald-soft);
+}
+
+/* Sarf Verb Matrix Table */
+.sarf-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 960px;
+}
+
+.sarf-table th {
+  text-align: left;
+  padding: 12px 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.sarf-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+
+.sarf-table tbody tr:hover {
+  background: color-mix(in srgb, var(--bg-subtle) 55%, transparent);
+}
+
+.sarf-cell {
+  font-size: 24px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.weak-dot {
+  color: var(--accent-amber);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  margin-right: 2px;
+  vertical-align: super;
+}
+
+.shortcuts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.shortcuts-grid kbd {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  font-size: 11px;
+  margin-right: 4px;
+}
+
+/* Print Study Sheet */
+@media print {
+  .no-print,
+  .app-header,
+  .app-footer {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .page-container {
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .workspace-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .card-panel {
+    box-shadow: none !important;
+    border-color: #d0d0d0 !important;
+    break-inside: avoid;
+  }
+}
+
+@media (max-width: 680px) {
+  .cmd-kbd {
+    display: none;
+  }
+  .quiz-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .type-popover {
+    width: calc(100vw - 48px);
+    right: -12px;
+  }
+}
