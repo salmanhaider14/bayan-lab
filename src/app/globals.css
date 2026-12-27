@@ -47,6 +47,12 @@
   --radius-pill: 999px;
 
   /* Fonts */
+  --font-amiri: "Amiri";
+  --font-noto-naskh: "Noto Naskh Arabic";
+  --font-plex-arabic: "IBM Plex Sans Arabic";
+  --font-newsreader: "Newsreader";
+  --font-plex-sans: "IBM Plex Sans";
+  --font-plex-mono: "IBM Plex Mono";
   --font-arabic-display: var(--font-amiri), "Amiri", "Traditional Arabic", Georgia, serif;
   --font-arabic-ui: var(--font-plex-arabic), "IBM Plex Sans Arabic", sans-serif;
   --font-serif: var(--font-newsreader), "Newsreader", Georgia, serif;
@@ -1088,6 +1094,20 @@ select:focus-visible {
   font-size: 13px;
   line-height: 1.52;
   color: var(--text-secondary);
+}
+
+.external-dicts-details summary {
+  list-style: none;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.external-dicts-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.external-dicts-details[open] summary svg {
+  transform: rotate(180deg);
 }
 
 .dict-grid {

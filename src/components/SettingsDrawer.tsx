@@ -77,12 +77,41 @@ export function SettingsDrawer({
             <>
               <div className="note-callout" style={{ marginTop: 0 }}>
                 <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <KeyRound size={13} /> Offline-first + BYO AI keys
+                  <KeyRound size={13} /> Zero-key live mode + free AI tiers
                 </strong>
                 <p style={{ margin: "6px 0 0" }}>
-                  Everything works offline without any key. Keys entered here stay strictly in your browser&apos;s <code>localStorage</code> and upgrade custom pastes to full Gemini/OpenAI contextual parses.
+                  Works with <strong>no key at all</strong> using our grammar engine + Mishkal + Wiktionary + al-nuqta + qurani.ai. Want full contextual <em>iʿrāb</em> &amp; <em>manṭiq</em> trees? Add a free key from <strong>Google AI Studio (Gemini)</strong>, <strong>Groq</strong>, <strong>OpenRouter (:free models)</strong>, or point to local <strong>Ollama</strong>. Keys stay strictly in your browser&apos;s <code>localStorage</code>.
                 </p>
               </div>
+
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  padding: "10px 12px",
+                  borderRadius: "var(--radius-sm)",
+                  border: "1px solid var(--border-subtle)",
+                  background: "var(--bg-elevated)",
+                  fontSize: 13,
+                  cursor: "pointer",
+                }}
+              >
+                <span>
+                  <strong>Auto-fetch live lexicons on click</strong>
+                  <span style={{ display: "block", fontSize: 11.5, color: "var(--text-muted)" }}>
+                    Loads Wiktionary, Kitāb al-ʿAyn / Lisān, cognates &amp; Quranic stats automatically inside the inspector.
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.autoLookup}
+                  onChange={(e) =>
+                    onUpdateSettings({ ...settings, autoLookup: e.target.checked })
+                  }
+                />
+              </label>
 
               <div>
                 <label className="field-label" htmlFor="setting-provider">
@@ -99,16 +128,19 @@ export function SettingsDrawer({
                     })
                   }
                 >
-                  <option value="auto">Auto (use AI key if present, else local)</option>
-                  <option value="local">Local Morphological Engine only (offline, instant)</option>
-                  <option value="gemini">Gemini 2.5 Flash</option>
+                  <option value="auto">Auto (AI key if set → else rules + live APIs)</option>
+                  <option value="local">Offline rules only (no network requests)</option>
+                  <option value="gemini">Gemini 2.5 Flash (free tier available)</option>
+                  <option value="groq">Groq Llama 3.3 70B (free tier available)</option>
+                  <option value="openrouter">OpenRouter (:free models supported)</option>
+                  <option value="custom">Local Ollama / Custom OpenAI-compatible</option>
                   <option value="openai">OpenAI gpt-4o-mini</option>
                 </select>
               </div>
 
               <div>
                 <label className="field-label" htmlFor="setting-gemini">
-                  Gemini API Key (optional)
+                  Gemini API Key (Google AI Studio — free tier)
                 </label>
                 <input
                   id="setting-gemini"
@@ -121,6 +153,56 @@ export function SettingsDrawer({
                   placeholder="AIza..."
                   autoComplete="off"
                 />
+              </div>
+
+              <div>
+                <label className="field-label" htmlFor="setting-groq">
+                  Groq API Key (free tier, super fast)
+                </label>
+                <input
+                  id="setting-groq"
+                  type="password"
+                  className="text-input mono"
+                  value={settings.groqApiKey}
+                  onChange={(e) =>
+                    onUpdateSettings({ ...settings, groqApiKey: e.target.value })
+                  }
+                  placeholder="gsk_..."
+                  autoComplete="off"
+                />
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, alignItems: "end" }}>
+                <div>
+                  <label className="field-label" htmlFor="setting-openrouter">
+                    OpenRouter Key
+                  </label>
+                  <input
+                    id="setting-openrouter"
+                    type="password"
+                    className="text-input mono"
+                    value={settings.openrouterApiKey}
+                    onChange={(e) =>
+                      onUpdateSettings({ ...settings, openrouterApiKey: e.target.value })
+                    }
+                    placeholder="sk-or-..."
+                    autoComplete="off"
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="setting-openrouter-model">
+                    OpenRouter Model
+                  </label>
+                  <input
+                    id="setting-openrouter-model"
+                    className="text-input mono"
+                    value={settings.openrouterModel}
+                    onChange={(e) =>
+                      onUpdateSettings({ ...settings, openrouterModel: e.target.value })
+                    }
+                    placeholder="meta-llama/llama-3.3-70b-instruct:free"
+                  />
+                </div>
               </div>
 
               <div>
@@ -138,6 +220,56 @@ export function SettingsDrawer({
                   placeholder="sk-..."
                   autoComplete="off"
                 />
+              </div>
+
+              <div className="inspector-section" style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 12 }}>
+                <div className="section-label">Local Ollama / Custom Endpoint</div>
+                <div>
+                  <label className="field-label" htmlFor="setting-custom-url">
+                    Base URL (https:// or http://localhost)
+                  </label>
+                  <input
+                    id="setting-custom-url"
+                    className="text-input mono"
+                    value={settings.customBaseUrl}
+                    onChange={(e) =>
+                      onUpdateSettings({ ...settings, customBaseUrl: e.target.value })
+                    }
+                    placeholder="http://localhost:11434/v1"
+                  />
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, alignItems: "end" }}>
+                  <div>
+                    <label className="field-label" htmlFor="setting-custom-model">
+                      Model Name
+                    </label>
+                    <input
+                      id="setting-custom-model"
+                      className="text-input mono"
+                      value={settings.customModel}
+                      onChange={(e) =>
+                        onUpdateSettings({ ...settings, customModel: e.target.value })
+                      }
+                      placeholder="qwen2.5:7b"
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor="setting-custom-key">
+                      API Key (optional)
+                    </label>
+                    <input
+                      id="setting-custom-key"
+                      type="password"
+                      className="text-input mono"
+                      value={settings.customApiKey}
+                      onChange={(e) =>
+                        onUpdateSettings({ ...settings, customApiKey: e.target.value })
+                      }
+                      placeholder="(blank for Ollama)"
+                      autoComplete="off"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="inspector-section" style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 14 }}>

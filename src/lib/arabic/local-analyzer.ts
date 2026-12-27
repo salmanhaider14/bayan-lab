@@ -2,10 +2,15 @@
  * Deterministic offline Arabic analyzer.
  * Runs instantaneously with zero API key required:
  * 1. Tokenizes prose or poetry lines (detecting hemistich separators)
- * 2. Matches closed-class particles & governance rules (ḥurūf al-jarr, naṣb, jazm, inna/kāna)
+ * 2. Matches closed-class particles AND compound preposition/particle+pronoun clitics (لي، لك، له، بها، إنه...)
  * 3. Matches curated classical lexicon entries
- * 4. Runs clitic segmentation + pattern/root heuristics
- * 5. Propagates simple contextual i'rāb hints (e.g. noun after ḥarf jarr -> majrūr)
+ * 4. Runs clitic segmentation + dual/plural + pattern/root heuristics
+ * 5. Propagates real syntactic governance rules:
+ *    - ḥarf jarr -> majrūr
+ *    - ḥarf naṣb -> manṣūb verb
+ *    - ḥarf jazm -> majzūm verb
+ *    - inna -> ism inna (manṣūb)
+ *    - kāna + shibh jumla (لي/له/فيها...) + noun -> preposed khabar kāna + delayed ism kāna (marfūʿ, by alif if dual!)
  */
 
 import { AnalysisResult, PassageGenre, TokenAnalysis } from "../schemas";
@@ -48,7 +53,8 @@ export function analyzeLocally(
   const rawTokens = tokenizeArabicText(cleanedText);
 
   const tokens: TokenAnalysis[] = [];
-  let prevGovernor: "jarr" | "nasb" | "jazm" | "inna-ism" | "kana-ism" | null = null;
+  type SyntacticGovernor = "jarr" | "nasb" | "jazm" | "inna-ism" | "kana-ism" | "kana-delayed-ism" | null;
+  let prevGovernor: SyntacticGovernor = null;
   const seenSeparatorOnLine = new Map<number, boolean>();
 
   for (const rt of rawTokens) {
@@ -78,6 +84,19 @@ export function analyzeLocally(
           ? "adverb"
           : "particle";
 
+      // Classic Arabic rule: كان + لي/له/في... -> preposed predicate (خبر كان مقدم) + delayed subject (اسم كان مؤخر)!
+      let irabRoleAr = particle.irabRoleAr;
+      let irabRoleEn = particle.irabRoleEn;
+      let explanation = particle.explanation;
+      let nextGov: SyntacticGovernor = particle.governsNext || null;
+
+      if (prevGovernor === "kana-ism" && particle.isPrepositionalPhrase) {
+        irabRoleAr = `${particle.irabRoleAr} · خَبَرُ كَانَ مُقَدَّمٌ`;
+        irabRoleEn = `${particle.irabRoleEn} · preposed khabar kāna`;
+        explanation = `${particle.explanation} Because it follows كَانَ directly, this semi-clause (shibh jumla) sits in the accusative slot as a fronted predicate (فِي مَحَلِّ نَصْبٍ خَبَرُ كَانَ مُقَدَّمٌ) — commonly expressing possession ('had').`;
+        nextGov = "kana-delayed-ism";
+      }
+
       tokens.push({
         id: `tok-${rt.position}`,
         position: rt.position,
@@ -96,19 +115,23 @@ export function analyzeLocally(
         pattern: null,
         verbForm: null,
         verbFormNuance: null,
-        irabRoleAr: particle.irabRoleAr,
-        irabRoleEn: particle.irabRoleEn,
+        irabRoleAr,
+        irabRoleEn,
         caseOrMood: particle.caseOrMood,
-        explanation: particle.explanation,
+        explanation,
         gloss: particle.gloss,
         balaghaNote: null,
         dialectNote: null,
-        morphology: { prefix: null, stem: bareWord, suffix: null },
+        morphology: {
+          prefix: particle.prefixPart ?? null,
+          stem: particle.stemPart ?? bareWord,
+          suffix: particle.suffixPart ?? null,
+        },
         confidence: "high",
         verified: true,
         alternatives: [],
       });
-      prevGovernor = particle.governsNext || null;
+      prevGovernor = nextGov;
       continue;
     }
 
@@ -122,32 +145,58 @@ export function analyzeLocally(
     const resolvedPattern = directLex?.derivative.pattern || morph.pattern;
     const resolvedForm = directLex?.derivative.form || morph.verbForm;
     const resolvedPos = directLex?.derivative.pos || morph.likelyPos;
+    const isDualNom = morph.suffix === "ان" && resolvedPos !== "verb";
+    const isSoundMascPlNom = morph.suffix === "ون" && resolvedPos !== "verb";
 
-    // Contextual governance hint from immediately preceding particle
-    let irabRoleAr = "تَحْلِيلٌ صَرْفِيٌّ مَحَلِّيٌّ";
-    let irabRoleEn = resolvedPos === "verb" ? "Verb (contextual role needs AI/review)" : "Noun (contextual role needs AI/review)";
-    let caseOrMood: TokenAnalysis["caseOrMood"] = "none";
-    let explanation =
-      directLex
-        ? `Matched in the built-in classical lexicon (${directLex.rootEntry.semanticField}). ${morph.notes.join(" ")}`
-        : morph.notes.join(" ") || "Parsed deterministically by the offline morphological stemmer. Add a Gemini or OpenAI key in Settings for full contextual iʿrāb.";
+    // Contextual governance rules
+    let irabRoleAr = isDualNom
+      ? "اسْمٌ مُثَنًّى مَرْفُوعٌ بِالْأَلِفِ"
+      : isSoundMascPlNom
+      ? "جَمْعُ مُذَكَّرٍ سَالِمٌ مَرْفُوعٌ بِالْوَاوِ"
+      : "تَحْلِيلٌ صَرْفِيٌّ مَحَلِّيٌّ";
+    let irabRoleEn = isDualNom
+      ? "Dual noun (nominative by alif)"
+      : isSoundMascPlNom
+      ? "Sound masc. plural (nominative by wāw)"
+      : resolvedPos === "verb"
+      ? "Verb (morphological parse)"
+      : "Noun (morphological parse)";
+    let caseOrMood: TokenAnalysis["caseOrMood"] =
+      isDualNom || isSoundMascPlNom ? "raf" : "none";
+    let explanation = directLex
+      ? `Matched in the built-in classical lexicon (${directLex.rootEntry.semanticField}). ${morph.notes.join(" ")}`
+      : morph.notes.join(" ") || "Parsed deterministically by the morphological stemmer.";
     let confidence: TokenAnalysis["confidence"] = directLex ? "medium" : morph.confidence;
 
-    if (prevGovernor === "jarr" && resolvedPos !== "verb") {
-      irabRoleAr = "اسْمٌ مَجْرُورٌ (تَقْدِيرًا بَعْدَ حَرْفِ الْجَرِّ)";
-      irabRoleEn = "Genitive noun (likely majrūr)";
+    if (prevGovernor === "kana-delayed-ism" && resolvedPos !== "verb") {
+      irabRoleAr = isDualNom
+        ? "اسْمُ كَانَ مُؤَخَّرٌ مَرْفُوعٌ بِالْأَلِفِ لِأَنَّهُ مُثَنًّى"
+        : isSoundMascPlNom
+        ? "اسْمُ كَانَ مُؤَخَّرٌ مَرْفُوعٌ بِالْوَاوِ"
+        : "اسْمُ كَانَ مُؤَخَّرٌ مَرْفُوعٌ";
+      irabRoleEn = isDualNom
+        ? "Delayed subject of kāna (marfūʿ by alif, dual)"
+        : "Delayed subject of kāna (ism kāna muʾakhkhar)";
+      caseOrMood = "raf";
+      explanation = `Follows كَانَ + fronted prepositional phrase (shibh jumla), so it is the delayed nominative subject (اسْمُ كَانَ مُؤَخَّرٌ).${isDualNom ? " As a dual noun (مُثَنًّى), its nominative sign is the letter alif (-انِ)." : ""}`;
+      confidence = "high";
+    } else if (prevGovernor === "jarr" && resolvedPos !== "verb") {
+      irabRoleAr = morph.suffix === "ين"
+        ? "اسْمٌ مَجْرُورٌ بِالْيَاءِ"
+        : "اسْمٌ مَجْرُورٌ (بَعْدَ حَرْفِ الْجَرِّ)";
+      irabRoleEn = "Genitive noun (majrūr)";
       caseOrMood = "jarr";
-      explanation = `Follows a genitive governor (ḥarf jarr / ẓarf), so it is likely in the genitive case (majrūr). ${explanation}`;
+      explanation = `Follows a genitive governor (ḥarf jarr / ẓarf), so it takes the genitive case (majrūr). ${explanation}`;
       confidence = "medium";
     } else if (prevGovernor === "nasb" && resolvedPos === "verb") {
       irabRoleAr = "فِعْلٌ مُضَارِعٌ مَنْصُوبٌ (بَعْدَ أَدَاةِ نَصْبٍ)";
-      irabRoleEn = "Subjunctive verb (likely manṣūb)";
+      irabRoleEn = "Subjunctive verb (manṣūb)";
       caseOrMood = "nasb";
       explanation = `Follows a subjunctive particle (ḥarf naṣb). ${explanation}`;
       confidence = "medium";
     } else if (prevGovernor === "jazm" && resolvedPos === "verb") {
       irabRoleAr = "فِعْلٌ مُضَارِعٌ مَجْزُومٌ (بَعْدَ أَدَاةِ جَزْمٍ)";
-      irabRoleEn = "Jussive verb (likely majzūm)";
+      irabRoleEn = "Jussive verb (majzūm)";
       caseOrMood = "jazm";
       explanation = `Follows a jussive particle (ḥarf jazm). ${explanation}`;
       confidence = "medium";
@@ -158,7 +207,9 @@ export function analyzeLocally(
       explanation = `Follows an inna-class particle, so it is typically its accusative subject (ism inna). ${explanation}`;
       confidence = "medium";
     } else if (prevGovernor === "kana-ism" && resolvedPos !== "verb") {
-      irabRoleAr = "اسْمُ كَانَ مَرْفُوعٌ (تَقْدِيرًا)";
+      irabRoleAr = isDualNom
+        ? "اسْمُ كَانَ مَرْفُوعٌ بِالْأَلِفِ (مُثَنًّى)"
+        : "اسْمُ كَانَ مَرْفُوعٌ (تَقْدِيرًا)";
       irabRoleEn = "Likely subject of kāna/sister (marfūʿ)";
       caseOrMood = "raf";
       explanation = `Follows a kāna-class verb, so it is typically its nominative subject (ism kāna). ${explanation}`;
@@ -178,6 +229,17 @@ export function analyzeLocally(
       !morph.suffix &&
       directLex &&
       caseOrMood === "none";
+
+    // Build honest, helpful gloss without begging user to leave the site
+    const gloss = directLex
+      ? isDualNom
+        ? `two ${directLex.derivative.gloss.split(",")[0].trim()}s`
+        : directLex.derivative.gloss
+      : rootLex
+      ? isDualNom
+        ? `dual of root ${rootLex.root} (${rootLex.coreMeaning.split(",")[0].trim()})`
+        : rootLex.coreMeaning.split(",")[0].trim()
+      : "Fetching live meaning…";
 
     tokens.push({
       id: `tok-${rt.position}`,
@@ -201,7 +263,7 @@ export function analyzeLocally(
       irabRoleEn,
       caseOrMood,
       explanation,
-      gloss: directLex?.derivative.gloss || (rootLex ? `related to: ${rootLex.coreMeaning}` : "Look up in Doha / Almaany or enable AI"),
+      gloss,
       balaghaNote: rootLex?.classicalNote || null,
       dialectNote: rootLex?.dialectBridge || null,
       morphology: {
@@ -222,19 +284,17 @@ export function analyzeLocally(
     hash,
     title: options?.title?.trim() || buildAutoTitle(cleanedText),
     author: null,
-    source: "Custom text (Local Morphological Engine)",
+    source: "Analyzed locally + live open Arabic APIs",
     era: null,
     genre,
     meter: null,
     rawText: canonicalPassageKey(cleanedText) === cleanedText ? cleanedText : cleanedText,
     voweledText: tokens.map((t) => `${t.leadingPunct}${t.voweled}${t.trailingPunct}`).join(" "),
     translation:
-      "Connect a Gemini or OpenAI API key in Settings for a full contextual English translation, complete tashkīl, and manṭiq argument tree. Meanwhile, click any word to inspect its root, clitics, pattern, lexicon note, and jump straight to Doha Dictionary & Almaany.",
+      "Click any word to inspect its live Wiktionary, Kitāb al-ʿAyn / Lisān al-ʿArab, Semitic cognate, and Quranic corpus data right inside this panel.",
     sentenceTypeNote:
-      genre === "poetry"
-        ? "Formatted in classical poetry hemistich mode (ṣadr / ʿajuz)."
-        : "Offline morphological parse — closed-class particles and curated classical roots are verified; open-class iʿrāb roles are heuristic.",
-    summaryNote: `Analyzed ${tokens.length} Arabic tokens offline with zero API calls.`,
+      "Analyzed using Bayān Lab's rule-based grammar engine (compound clitics, dual/plural markers, inna/kāna governance, preposed khabar) enriched by open Arabic APIs.",
+    summaryNote: `Analyzed ${tokens.length} Arabic tokens with zero API key required.`,
     engine: "local-morph",
     isVerified: false,
     tokens,

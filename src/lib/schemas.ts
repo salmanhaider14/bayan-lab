@@ -103,7 +103,7 @@ export const AnalysisResultSchema = z.object({
   translation: z.string(),
   sentenceTypeNote: z.string().nullable().default(null),
   summaryNote: z.string().nullable().default(null),
-  engine: z.enum(["curated", "gemini", "openai", "local-morph"]),
+  engine: z.enum(["curated", "gemini", "openai", "groq", "openrouter", "custom", "local-morph"]),
   isVerified: z.boolean().default(false),
   tokens: z.array(TokenAnalysisSchema),
   logicNodes: z.array(LogicNodeSchema).default([]),
@@ -112,11 +112,22 @@ export const AnalysisResultSchema = z.object({
 });
 export type AnalysisResult = z.infer<typeof AnalysisResultSchema>;
 
+export const ProviderChoiceSchema = z.enum([
+  "auto",
+  "local",
+  "gemini",
+  "openai",
+  "groq",
+  "openrouter",
+  "custom",
+]);
+export type ProviderChoice = z.infer<typeof ProviderChoiceSchema>;
+
 export const AnalyzeRequestSchema = z.object({
   text: z.string().min(2, "Please paste at least one Arabic word.").max(2500, "For the MVP, please keep passages under 2,500 characters (~350 words)."),
   title: z.string().max(120).optional(),
   genre: PassageGenreSchema.optional(),
-  provider: z.enum(["auto", "local", "gemini", "openai"]).optional().default("auto"),
+  provider: ProviderChoiceSchema.optional().default("auto"),
 });
 export type AnalyzeRequest = z.infer<typeof AnalyzeRequestSchema>;
 
@@ -154,9 +165,16 @@ export interface TokenOverride {
 export type ArabicFontChoice = "amiri" | "noto-naskh" | "plex-arabic";
 
 export interface UserSettings {
-  preferredProvider: "auto" | "local" | "gemini" | "openai";
+  preferredProvider: ProviderChoice;
   geminiApiKey: string;
   openaiApiKey: string;
+  groqApiKey: string;
+  openrouterApiKey: string;
+  openrouterModel: string;
+  customBaseUrl: string;
+  customApiKey: string;
+  customModel: string;
+  autoLookup: boolean;
   showPosColors: boolean;
   showCaseColors: boolean;
   showInlineRoots: boolean;

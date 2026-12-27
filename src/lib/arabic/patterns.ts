@@ -361,12 +361,23 @@ export function analyzeMorphology(rawWord: string): MorphologicalGuess {
   if (seg.prefix?.includes("ب") || seg.prefix?.includes("ك") || seg.prefix?.includes("ل")) {
     notes.push(`Attached proclitic "${seg.prefix}" often marks prepositional/causal governance.`);
   }
-  if (seg.suffix && ["ة", "ات", "ان", "ين", "ون"].includes(seg.suffix)) {
-    notes.push(`Ending "-${seg.suffix}" marks nominal inflection (gender/number/case).`);
+  if (seg.suffix && ["ان", "ين", "ون", "ات", "ة"].includes(seg.suffix)) {
+    if (seg.suffix === "ان") {
+      notes.push(`Dual nominative ending "-ان" (مُثَنًّى مَرْفُوعٌ بِالْأَلِفِ) attached to singular stem "${seg.stem}".`);
+    } else if (seg.suffix === "ون") {
+      notes.push(`Sound masculine plural nominative ending "-ون" (مَرْفُوعٌ بِالْوَاوِ).`);
+    } else if (seg.suffix === "ين") {
+      notes.push(`Dual or sound masculine plural accusative/genitive ending "-ين" (مَنْصُوبٌ / مَجْرُورٌ بِالْيَاءِ).`);
+    } else {
+      notes.push(`Ending "-${seg.suffix}" marks nominal inflection (gender/number/case).`);
+    }
   }
 
   // Exact triliteral base
   if (stem.length === 3) {
+    const isDualNom = seg.suffix === "ان";
+    const isSoundMascPl = seg.suffix === "ون";
+    const isObliqueDualOrPl = seg.suffix === "ين";
     return {
       prefix: seg.prefix,
       stem,
@@ -375,9 +386,20 @@ export function analyzeMorphology(rawWord: string): MorphologicalGuess {
       pattern: seg.hadDefiniteArticle ? "فَعْل / فِعْل / فُعْل" : "فَعَلَ / فَعْل",
       verbForm: null,
       verbFormNuance: null,
-      likelyPos: seg.hadDefiniteArticle || seg.suffix === "ة" || seg.suffix === "ات" ? "noun" : "noun",
-      subPos: seg.hadDefiniteArticle ? "definite noun" : "triliteral base",
-      confidence: "low",
+      likelyPos:
+        seg.hadDefiniteArticle || isDualNom || isSoundMascPl || isObliqueDualOrPl || seg.suffix === "ة" || seg.suffix === "ات"
+          ? "noun"
+          : "noun",
+      subPos: isDualNom
+        ? "dual noun (مُثَنًّى)"
+        : isSoundMascPl
+        ? "sound masc. plural"
+        : isObliqueDualOrPl
+        ? "dual / masc. plural (oblique)"
+        : seg.hadDefiniteArticle
+        ? "definite noun"
+        : "triliteral base",
+      confidence: isDualNom || isSoundMascPl || isObliqueDualOrPl ? "medium" : "low",
       notes,
     };
   }

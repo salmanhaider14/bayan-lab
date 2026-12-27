@@ -13,6 +13,7 @@ import { arabicToBuckwalter, buckwalterToArabic } from "../src/lib/arabic/buckwa
 import { analyzeMorphology, segmentClitics } from "../src/lib/arabic/patterns";
 import { buildDictionaryLinks } from "../src/lib/arabic/dictionaries";
 import { analyzeLocally, detectGenre } from "../src/lib/arabic/local-analyzer";
+import { lookupParticle } from "../src/lib/arabic/particles";
 import { CLASSICAL_LEXICON, searchLexicon } from "../src/lib/arabic/lexicon";
 import { classifyRoot, generateSarfMatrix } from "../src/lib/arabic/sarf";
 import { CURATED_PASSAGES, findCuratedPassageByText } from "../src/lib/curated/passages";
@@ -110,6 +111,50 @@ test("all 9 curated passages validate strictly against AnalysisResultSchema", ()
   }
   const matched = findCuratedPassageByText("هَلْ غَادَرَ الشُّعَرَاءُ مِنْ مُتَرَدَّمِ ... أَمْ هَلْ عَرَفْتَ الدَّارَ بَعْدَ تَوَهُّمِ");
   assert.equal(matched?.id, "curated-antara");
+});
+
+test("analyzeLocally handles لو كان لي قلبان with preposed khabar kāna and dual noun", () => {
+  const result = analyzeLocally("لو كان لي قلبان عشت بواحد");
+  assert.equal(result.tokens[0].surface, "لو");
+  assert.equal(result.tokens[0].pos, "particle");
+  assert.ok(result.tokens[0].irabRoleEn.toLowerCase().includes("conditional"));
+
+  assert.equal(result.tokens[1].surface, "كان");
+  assert.equal(result.tokens[1].pos, "verb");
+
+  assert.equal(result.tokens[2].surface, "لي");
+  assert.equal(result.tokens[2].voweled, "لِي");
+  assert.equal(result.tokens[2].morphology.prefix, "ل");
+  assert.equal(result.tokens[2].morphology.stem, "ي");
+  assert.ok(result.tokens[2].irabRoleEn.includes("preposed khabar kāna"));
+
+  assert.equal(result.tokens[3].surface, "قلبان");
+  assert.equal(result.tokens[3].root, "قلب");
+  assert.equal(result.tokens[3].caseOrMood, "raf");
+  assert.ok(result.tokens[3].irabRoleAr.includes("مُثَنًّى"));
+  assert.ok(result.tokens[3].irabRoleEn.toLowerCase().includes("delayed subject of kāna"));
+  assert.equal(result.tokens[3].confidence, "high");
+});
+
+test("lookupParticle decomposes compound clitics and avoids false positives on content words", () => {
+  assert.equal(lookupParticle("ولكنه")?.prefixPart, "ولكن");
+  assert.equal(lookupParticle("ففيها")?.prefixPart, "ففي");
+  assert.equal(lookupParticle("عليه")?.voweled, "عَلَيْهِ");
+  assert.equal(lookupParticle("بها")?.prefixPart, "ب");
+  assert.equal(lookupParticle("منا")?.voweled, "مِنَّا");
+  assert.equal(lookupParticle("إنهم")?.category, "inna");
+  assert.equal(lookupParticle("كانت")?.category, "kana");
+  assert.equal(lookupParticle("لست")?.category, "kana");
+  assert.equal(lookupParticle("إنا")?.voweled, "إِنَّا");
+  assert.equal(lookupParticle("أنا")?.voweled, "أَنَا");
+  assert.equal(lookupParticle("عنا")?.voweled, "عَنَّا");
+
+  // Guard against false positives on normal verbs/nouns
+  assert.equal(lookupParticle("كتب"), null);
+  assert.equal(lookupParticle("لعب"), null);
+  assert.equal(lookupParticle("علم"), null);
+  assert.equal(lookupParticle("كتاب"), null);
+  assert.equal(lookupParticle("بني"), null);
 });
 
 test("analyzeLocally handles arbitrary pasted text, preserves definite article, and propagates jarr", () => {

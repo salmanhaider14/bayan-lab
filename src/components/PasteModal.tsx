@@ -15,6 +15,11 @@ interface PasteModalProps {
 
 const QUICK_SNIPPETS = [
   {
+    label: "لو كان لي قلبان",
+    text: "لو كان لي قلبان عشت بواحد ... وتركت قلبا في هواك يعذب",
+    genre: "poetry" as PassageGenre,
+  },
+  {
     label: "Al-Jāḥiẓ (Prose)",
     text: "إن البيان اسم جامع لكل شيء كشف لك قناع المعنى، وهتك الحجب دون الضمير، حتى يفضي السامع إلى حقيقته.",
     genre: "prose" as PassageGenre,

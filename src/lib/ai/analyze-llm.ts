@@ -165,54 +165,169 @@ export async function analyzeWithGemini(params: {
   return normalizeLlmResult(content, params.text, "gemini", params.title, params.genre);
 }
 
-export async function analyzeWithOpenAI(params: {
+export type LlmEngine = "gemini" | "openai" | "groq" | "openrouter" | "custom";
+
+export async function analyzeWithOpenAICompatible(params: {
   text: string;
-  apiKey: string;
+  baseUrl: string;
+  apiKey?: string;
+  model: string;
+  engine: Exclude<LlmEngine, "gemini">;
+  sourceLabel: string;
+  extraHeaders?: Record<string, string>;
   title?: string;
   genre?: PassageGenre;
 }): Promise<AnalysisResult> {
   const localSeed = analyzeLocally(params.text, { title: params.title, genre: params.genre });
+  const normalizedBase = params.baseUrl.replace(/\/+$/, "");
+  const endpoint = normalizedBase.endsWith("/chat/completions")
+    ? normalizedBase
+    : `${normalizedBase}/chat/completions`;
 
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+  // Safety: allow only https:// endpoints or localhost/127.0.0.1 http:// endpoints (for local Ollama/LM Studio)
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(endpoint);
+  } catch {
+    throw new Error("Invalid custom base URL.");
+  }
+  const isLocalHost =
+    parsedUrl.hostname === "localhost" ||
+    parsedUrl.hostname === "127.0.0.1" ||
+    parsedUrl.hostname === "::1";
+  if (parsedUrl.protocol !== "https:" && !(parsedUrl.protocol === "http:" && isLocalHost)) {
+    throw new Error("Custom base URL must use https:// (or http://localhost for local Ollama/LM Studio).");
+  }
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(params.extraHeaders || {}),
+  };
+  if (params.apiKey?.trim()) {
+    headers.Authorization = `Bearer ${params.apiKey.trim()}`;
+  }
+
+  const body: Record<string, unknown> = {
+    model: params.model,
+    temperature: 0.15,
+    messages: [
+      { role: "system", content: buildSystemPrompt() },
+      { role: "user", content: buildUserPrompt(params.text, localSeed) },
+    ],
+  };
+  // OpenAI & Groq support JSON mode reliably; OpenRouter/custom models sometimes reject it.
+  if (params.engine === "openai" || params.engine === "groq") {
+    body.response_format = { type: "json_object" };
+  }
+
+  const res = await fetch(endpoint, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${params.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: "gpt-4o-mini",
-      temperature: 0.15,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: buildSystemPrompt() },
-        { role: "user", content: buildUserPrompt(params.text, localSeed) },
-      ],
-    }),
-    signal: AbortSignal.timeout(25000),
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30000),
   });
 
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
-    throw new Error(`OpenAI API returned ${res.status}: ${errText.slice(0, 180)}`);
+    throw new Error(`${params.engine} API returned ${res.status}: ${errText.slice(0, 180)}`);
   }
 
   const data = (await res.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
   };
   const content = data.choices?.[0]?.message?.content;
-  if (!content) throw new Error("OpenAI returned an empty response.");
+  if (!content) throw new Error(`${params.engine} returned an empty response.`);
 
-  return normalizeLlmResult(content, params.text, "openai", params.title, params.genre);
+  return normalizeLlmResult(
+    content,
+    params.text,
+    params.engine,
+    params.sourceLabel,
+    params.title,
+    params.genre
+  );
+}
+
+export async function analyzeWithOpenAI(params: {
+  text: string;
+  apiKey: string;
+  title?: string;
+  genre?: PassageGenre;
+}): Promise<AnalysisResult> {
+  return analyzeWithOpenAICompatible({
+    text: params.text,
+    baseUrl: "https://api.openai.com/v1",
+    apiKey: params.apiKey,
+    model: "gpt-4o-mini",
+    engine: "openai",
+    sourceLabel: "Analyzed with OpenAI gpt-4o-mini",
+    title: params.title,
+    genre: params.genre,
+  });
+}
+
+export async function analyzeWithGroq(params: {
+  text: string;
+  apiKey: string;
+  model?: string;
+  title?: string;
+  genre?: PassageGenre;
+}): Promise<AnalysisResult> {
+  const model = params.model?.trim() || "llama-3.3-70b-versatile";
+  return analyzeWithOpenAICompatible({
+    text: params.text,
+    baseUrl: "https://api.groq.com/openai/v1",
+    apiKey: params.apiKey,
+    model,
+    engine: "groq",
+    sourceLabel: `Analyzed with Groq (${model})`,
+    title: params.title,
+    genre: params.genre,
+  });
+}
+
+export async function analyzeWithOpenRouter(params: {
+  text: string;
+  apiKey: string;
+  model?: string;
+  title?: string;
+  genre?: PassageGenre;
+}): Promise<AnalysisResult> {
+  const model = params.model?.trim() || "meta-llama/llama-3.3-70b-instruct:free";
+  return analyzeWithOpenAICompatible({
+    text: params.text,
+    baseUrl: "https://openrouter.ai/api/v1",
+    apiKey: params.apiKey,
+    model,
+    engine: "openrouter",
+    sourceLabel: `Analyzed with OpenRouter (${model})`,
+    extraHeaders: {
+      "HTTP-Referer": "https://github.com/salmanhaider14/bayan-lab",
+      "X-Title": "Bayan Lab",
+    },
+    title: params.title,
+    genre: params.genre,
+  });
 }
 
 function normalizeLlmResult(
   rawJsonText: string,
   originalText: string,
-  engine: "gemini" | "openai",
+  engine: LlmEngine,
+  sourceLabel?: string,
   overrideTitle?: string,
   overrideGenre?: PassageGenre
 ): AnalysisResult {
-  const parsedJson = JSON.parse(extractJsonString(rawJsonText));
+  const extracted = extractJsonString(rawJsonText);
+  // If model wrapped JSON with extra prose, slice first {...} object
+  const firstBrace = extracted.indexOf("{");
+  const lastBrace = extracted.lastIndexOf("}");
+  const candidate =
+    firstBrace !== -1 && lastBrace > firstBrace
+      ? extracted.slice(firstBrace, lastBrace + 1)
+      : extracted;
+
+  const parsedJson = JSON.parse(candidate);
   const payload = LlmPayloadSchema.parse(parsedJson);
   const hash = stableHash(originalText);
 
@@ -221,7 +336,9 @@ function normalizeLlmResult(
     hash,
     title: overrideTitle?.trim() || payload.title,
     author: payload.author ?? null,
-    source: engine === "gemini" ? "Analyzed with Gemini 2.5 Flash" : "Analyzed with OpenAI gpt-4o-mini",
+    source:
+      sourceLabel ||
+      (engine === "gemini" ? "Analyzed with Gemini 2.5 Flash" : `Analyzed with ${engine}`),
     era: null,
     genre: overrideGenre || payload.genre || detectGenre(originalText),
     meter: payload.meter ?? null,

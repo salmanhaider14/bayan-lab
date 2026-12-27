@@ -19,6 +19,13 @@ export const DEFAULT_SETTINGS: UserSettings = {
   preferredProvider: "auto",
   geminiApiKey: "",
   openaiApiKey: "",
+  groqApiKey: "",
+  openrouterApiKey: "",
+  openrouterModel: "meta-llama/llama-3.3-70b-instruct:free",
+  customBaseUrl: "http://localhost:11434/v1",
+  customApiKey: "",
+  customModel: "qwen2.5:7b",
+  autoLookup: true,
   showPosColors: true,
   showCaseColors: false,
   showInlineRoots: false,
@@ -161,7 +168,10 @@ export interface BayanBackupBundle {
   history: AnalysisResult[];
   cards: ReviewCard[];
   overrides: Record<string, TokenOverride>;
-  settings: Omit<UserSettings, "geminiApiKey" | "openaiApiKey">;
+  settings: Omit<
+    UserSettings,
+    "geminiApiKey" | "openaiApiKey" | "groqApiKey" | "openrouterApiKey" | "customApiKey"
+  >;
 }
 
 export function exportAllDataAsJson(): string {
@@ -174,6 +184,10 @@ export function exportAllDataAsJson(): string {
     overrides: loadOverrides(),
     settings: {
       preferredProvider: s.preferredProvider,
+      openrouterModel: s.openrouterModel,
+      customBaseUrl: s.customBaseUrl,
+      customModel: s.customModel,
+      autoLookup: s.autoLookup,
       showPosColors: s.showPosColors,
       showCaseColors: s.showCaseColors,
       showInlineRoots: s.showInlineRoots,
@@ -206,6 +220,9 @@ export function importAllDataFromJson(jsonText: string): {
     ...(parsed.settings || {}),
     geminiApiKey: currentSettings.geminiApiKey,
     openaiApiKey: currentSettings.openaiApiKey,
+    groqApiKey: currentSettings.groqApiKey,
+    openrouterApiKey: currentSettings.openrouterApiKey,
+    customApiKey: currentSettings.customApiKey,
   };
 
   if (canUseStorage()) {

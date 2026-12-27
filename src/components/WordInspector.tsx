@@ -1,15 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
   BookmarkPlus,
   Check,
+  ChevronDown,
+  ChevronUp,
   Edit3,
   ExternalLink,
-  Globe,
   Loader2,
+  RefreshCw,
   Save,
   X,
 } from "lucide-react";
@@ -20,50 +22,170 @@ import {
   TokenOverride,
 } from "@/lib/schemas";
 import { buildDictionaryLinks } from "@/lib/arabic/dictionaries";
-import { compactRoot, formatRootSpaced } from "@/lib/arabic/normalize";
+import { compactRoot, formatRootSpaced, stripTashkil } from "@/lib/arabic/normalize";
 import { lookupLexiconByRoot } from "@/lib/arabic/lexicon";
+import type { LookupPayload } from "@/lib/arabic/live-lookup";
 
 interface WordInspectorProps {
   passage: AnalysisResult;
   token: TokenAnalysis | null;
   showUrduBridges?: boolean;
+  autoLookup?: boolean;
   onSelectToken: (token: TokenAnalysis) => void;
   onSaveCard: (token: TokenAnalysis, cardType: "root" | "irab" | "meaning" | "pattern") => boolean;
   onSaveOverride: (token: TokenAnalysis, override: TokenOverride) => void;
+  onLiveGlossResolved?: (tokenId: string, gloss: string) => void;
 }
 
 interface LookupState {
   loading: boolean;
-  status: "idle" | "ok" | "not_found" | "unavailable";
-  wiktionary: Array<{ partOfSpeech: string; definitions: string[] }>;
-  classicalEntries: Array<{ author: string; work: string; excerpt: string }>;
-  cognates: Array<{ language: string; form: string; gloss: string }>;
-  corpusStats: { totalOccurrences: number; sampleDerivatives: string[]; source: string } | null;
+  status: "idle" | "ok" | "not_found" | "unavailable" | "skipped";
+  wiktionaryQueryUsed: string | null;
+  wiktionary: LookupPayload["wiktionary"];
+  classicalEntries: LookupPayload["classicalEntries"];
+  cognates: LookupPayload["cognates"];
+  poetryComparison: LookupPayload["poetryComparison"];
+  corpusStats: LookupPayload["corpusStats"];
+}
+
+// Client-side session cache so revisiting words renders live lexicons instantaneously
+const clientLookupCache = new Map<string, LookupPayload>();
+
+function makeCacheKey(token: TokenAnalysis): string {
+  const queryWord = stripTashkil(token.lemma || token.morphology.stem || token.surface);
+  const root = compactRoot(token.root) || "";
+  return `${queryWord}::${root}::${token.pos === "particle" || token.pos === "pronoun" ? "p" : "w"}`;
+}
+
+function shouldAutoLookupToken(token: TokenAnalysis | null, autoLookup: boolean): boolean {
+  if (!token || !autoLookup) return false;
+  // Closed-class particles/pronouns without a root are already completely parsed locally
+  if (!token.root && token.verified && (token.pos === "particle" || token.pos === "pronoun")) {
+    return false;
+  }
+  return true;
+}
+
+function payloadToLookupState(data: LookupPayload): LookupState {
+  return {
+    loading: false,
+    status: data.wiktionaryStatus || "ok",
+    wiktionaryQueryUsed: data.wiktionaryQueryUsed || null,
+    wiktionary: data.wiktionary || [],
+    classicalEntries: data.classicalEntries || [],
+    cognates: data.cognates || [],
+    poetryComparison: data.poetryComparison || null,
+    corpusStats: data.corpusStats || null,
+  };
+}
+
+function emptyLookupState(loading: boolean): LookupState {
+  return {
+    loading,
+    status: "idle",
+    wiktionaryQueryUsed: null,
+    wiktionary: [],
+    classicalEntries: [],
+    cognates: [],
+    poetryComparison: null,
+    corpusStats: null,
+  };
+}
+
+function extractInlineGloss(data: LookupPayload): string | null {
+  const firstDef = data.wiktionary?.[0]?.definitions?.[0];
+  if (firstDef) {
+    const compact = firstDef.split(";")[0].trim();
+    return compact.length > 72 ? `${compact.slice(0, 70).trimEnd()}…` : compact;
+  }
+  const classical = data.classicalEntries?.[0]?.excerpt;
+  if (classical) {
+    const sentence = classical.split(".")[0].trim();
+    return sentence.length > 72 ? `${sentence.slice(0, 70).trimEnd()}…` : sentence;
+  }
+  return null;
+}
+
+async function fetchLookupApi(
+  token: TokenAnalysis,
+  signal?: AbortSignal
+): Promise<LookupPayload> {
+  const isClosedParticle =
+    !token.root && (token.pos === "particle" || token.pos === "pronoun");
+  const primaryWord = stripTashkil(token.lemma || token.morphology.stem || token.surface);
+  const fallbackWord = stripTashkil(token.surface);
+  const q = new URLSearchParams({
+    word: primaryWord || fallbackWord,
+    root: token.root || "",
+  });
+  if (fallbackWord && fallbackWord !== primaryWord) {
+    q.set("fallback", fallbackWord);
+  }
+  if (isClosedParticle) {
+    q.set("skipWikt", "1");
+  }
+
+  const res = await fetch(`/api/lookup?${q.toString()}`, { signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as LookupPayload;
 }
 
 export function WordInspector({
   passage,
   token,
   showUrduBridges = true,
+  autoLookup = true,
   onSelectToken,
   onSaveCard,
   onSaveOverride,
+  onLiveGlossResolved,
 }: WordInspectorProps) {
   const [savedFeedback, setSavedFeedback] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [expandedClassical, setExpandedClassical] = useState<number | null>(null);
   const [draftRoot, setDraftRoot] = useState(token?.root || "");
   const [draftGloss, setDraftGloss] = useState(token?.gloss || "");
   const [draftIrabEn, setDraftIrabEn] = useState(token?.irabRoleEn || "");
   const [draftCase, setDraftCase] = useState<CaseOrMood>(token?.caseOrMood || "none");
   const [draftExplain, setDraftExplain] = useState(token?.explanation || "");
-  const [lookup, setLookup] = useState<LookupState>({
-    loading: false,
-    status: "idle",
-    wiktionary: [],
-    classicalEntries: [],
-    cognates: [],
-    corpusStats: null,
-  });
+
+  const cacheKey = token ? makeCacheKey(token) : "";
+  const cachedPayload = cacheKey ? clientLookupCache.get(cacheKey) : undefined;
+  const wantAutoFetch = !cachedPayload && shouldAutoLookupToken(token, autoLookup);
+
+  const [lookup, setLookup] = useState<LookupState>(() =>
+    cachedPayload ? payloadToLookupState(cachedPayload) : emptyLookupState(wantAutoFetch)
+  );
+
+  // Automatically fetch live dictionary/classical/corpus data on word selection
+  useEffect(() => {
+    if (!token || !wantAutoFetch) return;
+    const controller = new AbortController();
+
+    fetchLookupApi(token, controller.signal)
+      .then((data) => {
+        clientLookupCache.set(cacheKey, data);
+        setLookup(payloadToLookupState(data));
+        if (
+          onLiveGlossResolved &&
+          (token.gloss.startsWith("Fetching live") ||
+            token.gloss.startsWith("No offline entry") ||
+            token.gloss.startsWith("Offline mode"))
+        ) {
+          const best = extractInlineGloss(data);
+          if (best) onLiveGlossResolved(token.id, best);
+        }
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setLookup({
+          ...emptyLookupState(false),
+          status: "unavailable",
+        });
+      });
+
+    return () => controller.abort();
+  }, [cacheKey, onLiveGlossResolved, token, wantAutoFetch]);
 
   const siblings = useMemo(() => {
     if (!token?.root) return [];
@@ -84,39 +206,17 @@ export function WordInspector({
 
   const lexEntry = useMemo(() => lookupLexiconByRoot(token?.root), [token?.root]);
 
-  const handleFetchLiveSources = async () => {
+  const handleManualRefresh = async () => {
     if (!token) return;
-    setLookup({
-      loading: true,
-      status: "idle",
-      wiktionary: [],
-      classicalEntries: [],
-      cognates: [],
-      corpusStats: null,
-    });
+    setLookup(emptyLookupState(true));
     try {
-      const q = new URLSearchParams({
-        word: token.lemma || token.surface,
-        root: token.root || "",
-      });
-      const res = await fetch(`/api/lookup?${q.toString()}`);
-      const data = await res.json();
-      setLookup({
-        loading: false,
-        status: data.wiktionaryStatus || "ok",
-        wiktionary: data.wiktionary || [],
-        classicalEntries: data.classicalEntries || [],
-        cognates: data.cognates || [],
-        corpusStats: data.corpusStats || null,
-      });
+      const data = await fetchLookupApi(token);
+      clientLookupCache.set(cacheKey, data);
+      setLookup(payloadToLookupState(data));
     } catch {
       setLookup({
-        loading: false,
+        ...emptyLookupState(false),
         status: "unavailable",
-        wiktionary: [],
-        classicalEntries: [],
-        cognates: [],
-        corpusStats: null,
       });
     }
   };
@@ -152,12 +252,35 @@ export function WordInspector({
             Select any word to inspect
           </h3>
           <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55 }}>
-            Click a word in the passage to inspect its root family, Form I–X matrix, iʿrāb case role, Urdu/dialect bridges, and live classical lexicons.
+            Click a word in the passage to see its morphology, root family, iʿrāb case role, classical lexicons, cognates, and Quranic corpus citations right here on-site.
           </p>
         </div>
       </aside>
     );
   }
+
+  const liveTopGloss =
+    lookup.wiktionary[0]?.definitions[0] ||
+    (token.gloss.startsWith("Fetching live") ||
+    token.gloss.startsWith("No offline entry") ||
+    token.gloss.startsWith("Offline mode")
+      ? null
+      : null);
+
+  const displayedGloss =
+    (token.gloss.startsWith("Fetching live") ||
+      token.gloss.startsWith("No offline entry") ||
+      token.gloss.startsWith("Offline mode")) &&
+    liveTopGloss
+      ? liveTopGloss.split(";")[0]
+      : token.gloss;
+
+  const hasAnyLiveContent =
+    lookup.wiktionary.length > 0 ||
+    lookup.classicalEntries.length > 0 ||
+    lookup.cognates.length > 0 ||
+    Boolean(lookup.poetryComparison) ||
+    Boolean(lookup.corpusStats);
 
   return (
     <aside className="card-panel inspector-sticky" aria-label="Word Inspector">
@@ -180,7 +303,7 @@ export function WordInspector({
           </button>
         </div>
 
-        <p className="inspector-gloss">{token.gloss}</p>
+        <p className="inspector-gloss">{displayedGloss}</p>
 
         <div className="inspector-chips">
           <span className="badge badge-ai">{token.pos}</span>
@@ -306,6 +429,23 @@ export function WordInspector({
               )}
             </div>
 
+            {/* I'rab Box */}
+            <div className="inspector-section">
+              <div className="section-label">
+                <span>Syntax (الإِعْرَاب)</span>
+                {token.caseOrMood !== "none" && (
+                  <span className="mono" style={{ textTransform: "none" }}>
+                    case: {token.caseOrMood}
+                  </span>
+                )}
+              </div>
+              <div className="irab-box">
+                <div className="irab-ar">{token.irabRoleAr}</div>
+                <div className="irab-en">{token.irabRoleEn}</div>
+                <p className="irab-explain">{token.explanation}</p>
+              </div>
+            </div>
+
             {/* Root & Siblings */}
             {token.root && (
               <div className="inspector-section">
@@ -329,7 +469,10 @@ export function WordInspector({
                 <div className="root-box">
                   <div className="root-letters">{formatRootSpaced(token.root)}</div>
                   <div className="root-meaning">
-                    {token.rootMeaning || lexEntry?.coreMeaning || "Verify root sense in Doha Dictionary below."}
+                    {token.rootMeaning ||
+                      lexEntry?.coreMeaning ||
+                      lookup.classicalEntries[0]?.excerpt.split(".")[0] ||
+                      "Loading classical root sense…"}
                   </div>
 
                   {siblings.length > 0 && (
@@ -374,27 +517,10 @@ export function WordInspector({
               </div>
             )}
 
-            {/* I'rab Box */}
-            <div className="inspector-section">
-              <div className="section-label">
-                <span>Syntax (الإِعْرَاب)</span>
-                {token.caseOrMood !== "none" && (
-                  <span className="mono" style={{ textTransform: "none" }}>
-                    case: {token.caseOrMood}
-                  </span>
-                )}
-              </div>
-              <div className="irab-box">
-                <div className="irab-ar">{token.irabRoleAr}</div>
-                <div className="irab-en">{token.irabRoleEn}</div>
-                <p className="irab-explain">{token.explanation}</p>
-              </div>
-            </div>
-
             {/* Balagha / Furuq / Dialect / Urdu bridges */}
             {(token.balaghaNote || token.dialectNote || lexEntry?.furuqNote || (showUrduBridges && lexEntry?.urduCognates)) && (
               <div className="inspector-section">
-                <div className="section-label">Nuance & Bridges</div>
+                <div className="section-label">Nuance &amp; Bridges</div>
                 {token.balaghaNote && (
                   <div className="wikt-box" style={{ borderColor: "color-mix(in srgb, var(--accent-terracotta) 35%, transparent)" }}>
                     <strong style={{ color: "var(--accent-terracotta)" }}>Balāgha / Note:</strong>{" "}
@@ -434,13 +560,13 @@ export function WordInspector({
               </div>
             )}
 
-            {/* Multi-Source Live Public API Lookup */}
+            {/* Inline On-Site Dictionary & Classical Lexicons */}
             <div className="inspector-section">
               <div className="section-label">
-                <span>Live Lexicons &amp; Cognates</span>
+                <span>On-Site Lexicons &amp; Corpus</span>
                 <button
                   type="button"
-                  onClick={handleFetchLiveSources}
+                  onClick={handleManualRefresh}
                   disabled={lookup.loading}
                   style={{
                     display: "inline-flex",
@@ -452,60 +578,39 @@ export function WordInspector({
                     textTransform: "none",
                   }}
                   id="btn-fetch-wiktionary"
+                  title="Refresh live Wiktionary, al-nuqta & Quranic corpus data"
                 >
                   {lookup.loading ? (
                     <Loader2 size={12} className="spin" />
                   ) : (
-                    <Globe size={12} />
+                    <RefreshCw size={12} />
                   )}
-                  <span>Query APIs</span>
+                  <span>{lookup.loading ? "Fetching…" : hasAnyLiveContent ? "Refresh" : "Fetch Live"}</span>
                 </button>
               </div>
 
-              {lookup.classicalEntries.length > 0 && (
-                <div className="wikt-box">
-                  <strong style={{ color: "var(--accent-emerald)" }}>Classical Lexicons (al-nuqta):</strong>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
-                    {lookup.classicalEntries.map((ce, i) => (
-                      <div key={i} style={{ fontSize: 12 }}>
-                        <strong>{ce.author}</strong> <span style={{ color: "var(--text-muted)" }}>({ce.work})</span>: {ce.excerpt}
-                      </div>
-                    ))}
-                  </div>
+              {lookup.loading && !hasAnyLiveContent && (
+                <div className="wikt-box" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <Loader2 size={14} className="spin" />
+                  <span>Loading Wiktionary, Kitāb al-ʿAyn / Lisān al-ʿArab, cognates &amp; corpus…</span>
                 </div>
               )}
 
-              {lookup.cognates.length > 0 && (
+              {lookup.wiktionary.length > 0 && (
                 <div className="wikt-box">
-                  <strong>Semitic Cognates:</strong>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 5 }}>
-                    {lookup.cognates.map((c, i) => (
-                      <span key={i} className="badge badge-meter">
-                        {c.language}: {c.form}{c.gloss ? ` (${c.gloss})` : ""}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                    <strong style={{ color: "var(--text-primary)" }}>Wiktionary Definitions</strong>
+                    {lookup.wiktionaryQueryUsed && lookup.wiktionaryQueryUsed !== stripTashkil(token.surface) && (
+                      <span className="ar-ui" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                        stem: {lookup.wiktionaryQueryUsed}
                       </span>
-                    ))}
+                    )}
                   </div>
-                </div>
-              )}
-
-              {lookup.corpusStats && (
-                <div className="wikt-box">
-                  <strong>Quranic Corpus ({lookup.corpusStats.totalOccurrences} occurrences):</strong>
-                  <div className="sibling-list" style={{ marginTop: 6 }}>
-                    {lookup.corpusStats.sampleDerivatives.map((d) => (
-                      <span key={d} className="sibling-pill" style={{ fontSize: 15 }}>
-                        {d}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {lookup.status === "ok" && lookup.wiktionary.length > 0 && (
-                <div className="wikt-box">
                   {lookup.wiktionary.map((entry, idx) => (
                     <div key={idx} style={{ marginBottom: idx < lookup.wiktionary.length - 1 ? 8 : 0 }}>
-                      <strong style={{ color: "var(--text-primary)" }}>Wiktionary · {entry.partOfSpeech}</strong>
+                      <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--accent-lapis)" }}>
+                        {entry.partOfSpeech}
+                      </span>
                       <ul>
                         {entry.definitions.map((def, i) => (
                           <li key={i}>{def}</li>
@@ -516,20 +621,154 @@ export function WordInspector({
                 </div>
               )}
 
-              {lookup.status === "unavailable" &&
-                lookup.classicalEntries.length === 0 &&
-                lookup.cognates.length === 0 &&
-                !lookup.corpusStats && (
-                  <div className="wikt-box">
-                    Offline or live APIs unreachable right now — your built-in classical lexicon and direct dictionary links remain fully ready.
+              {lookup.classicalEntries.length > 0 && (
+                <div className="wikt-box">
+                  <strong style={{ color: "var(--accent-emerald)" }}>Classical Lexicons (al-nuqta)</strong>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 6 }}>
+                    {lookup.classicalEntries.map((ce, i) => {
+                      const isExpanded = expandedClassical === i;
+                      const canExpand = ce.fullText.length > ce.excerpt.length;
+                      return (
+                        <div
+                          key={i}
+                          style={{
+                            fontSize: 12.2,
+                            lineHeight: 1.5,
+                            paddingTop: i > 0 ? 7 : 0,
+                            borderTop: i > 0 ? "1px solid var(--border-subtle)" : "none",
+                          }}
+                        >
+                          <div>
+                            <strong style={{ color: "var(--text-primary)" }}>{ce.author}</strong>{" "}
+                            <span style={{ color: "var(--text-muted)", fontSize: 11 }}>({ce.work})</span>
+                          </div>
+                          <div style={{ marginTop: 2 }}>
+                            {isExpanded ? ce.fullText : ce.excerpt}
+                          </div>
+                          {canExpand && (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedClassical(isExpanded ? null : i)}
+                              style={{
+                                marginTop: 3,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 3,
+                                fontSize: 11,
+                                fontWeight: 600,
+                                color: "var(--accent-emerald)",
+                              }}
+                            >
+                              {isExpanded ? (
+                                <>
+                                  Show less <ChevronUp size={12} />
+                                </>
+                              ) : (
+                                <>
+                                  Read full entry <ChevronDown size={12} />
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
-                )}
+                </div>
+              )}
+
+              {lookup.poetryComparison && (
+                <div className="wikt-box" style={{ borderColor: "color-mix(in srgb, var(--accent-amber) 40%, transparent)" }}>
+                  <strong style={{ color: "var(--accent-amber)" }}>
+                    Pre-Islamic Poetry Usage
+                    {lookup.poetryComparison.shiftType ? ` · ${lookup.poetryComparison.shiftType}` : ""}
+                  </strong>
+                  {lookup.poetryComparison.summary && (
+                    <p style={{ margin: "4px 0 0", fontSize: 12 }}>{lookup.poetryComparison.summary}</p>
+                  )}
+                  {lookup.poetryComparison.examples.length > 0 && (
+                    <ul style={{ marginTop: 6, fontSize: 11.8 }}>
+                      {lookup.poetryComparison.examples.map((ex, i) => (
+                        <li key={i}>{ex}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {lookup.cognates.length > 0 && (
+                <div className="wikt-box">
+                  <strong style={{ color: "var(--text-primary)" }}>Semitic Cognates</strong>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginTop: 6 }}>
+                    {lookup.cognates.map((c, i) => (
+                      <span key={i} className="badge badge-meter" style={{ fontSize: 11 }}>
+                        {c.language}: {c.form}{c.gloss ? ` (${c.gloss})` : ""}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {lookup.corpusStats && (
+                <div className="wikt-box">
+                  <strong style={{ color: "var(--text-primary)" }}>
+                    Quranic Corpus ({lookup.corpusStats.totalOccurrences} occurrences
+                    {lookup.corpusStats.surahsCount ? ` · ${lookup.corpusStats.surahsCount} surahs` : ""})
+                  </strong>
+                  <div className="sibling-list" style={{ marginTop: 6 }}>
+                    {lookup.corpusStats.sampleDerivatives.map((d) => (
+                      <span key={d} className="sibling-pill" style={{ fontSize: 15 }}>
+                        {d}
+                      </span>
+                    ))}
+                  </div>
+                  {lookup.corpusStats.sampleVerses.length > 0 && (
+                    <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+                      {lookup.corpusStats.sampleVerses.map((v) => (
+                        <div
+                          key={v.location}
+                          style={{
+                            padding: "6px 8px",
+                            borderRadius: "var(--radius-sm)",
+                            background: "var(--bg-subtle)",
+                          }}
+                        >
+                          <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-muted)" }}>
+                            {v.surahName} ({v.location})
+                          </div>
+                          <div
+                            className="ar-ui"
+                            style={{ fontSize: 14, lineHeight: 1.85, textAlign: "right", direction: "rtl", marginTop: 2 }}
+                          >
+                            {v.ayahText}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!lookup.loading && lookup.status === "unavailable" && !hasAnyLiveContent && (
+                <div className="wikt-box">
+                  Offline or live APIs unreachable — built-in grammar rules &amp; lexicon remain active. Click Refresh when online.
+                </div>
+              )}
+
+              {!lookup.loading && lookup.status === "skipped" && !hasAnyLiveContent && (
+                <div className="wikt-box" style={{ fontSize: 12 }}>
+                  Closed-class particle / compound analyzed locally with exact grammar rules. Click &ldquo;Fetch Live&rdquo; if you want external root checks.
+                </div>
+              )}
             </div>
 
-            {/* External Dictionary Deep Links */}
-            <div className="inspector-section no-print">
-              <div className="section-label">Open in Dictionaries</div>
-              <div className="dict-grid">
+            {/* External Dictionary Deep Links (collapsed secondary bonus) */}
+            <details className="inspector-section no-print external-dicts-details">
+              <summary className="section-label" style={{ cursor: "pointer", userSelect: "none" }}>
+                <span>Open externally ({dictLinks.length} dictionaries)</span>
+                <ChevronDown size={13} />
+              </summary>
+              <div className="dict-grid" style={{ marginTop: 8 }}>
                 {dictLinks.map((link) => (
                   <a
                     key={link.id}
@@ -547,7 +786,7 @@ export function WordInspector({
                   </a>
                 ))}
               </div>
-            </div>
+            </details>
 
             {/* Save to Review Deck */}
             <div className="inspector-section no-print">

@@ -94,12 +94,19 @@ export default function HomePage() {
   );
 
   const activeEngineLabel = useMemo(() => {
-    if (settings.preferredProvider === "local") return "Local Morphological Stemmer (offline)";
+    if (settings.preferredProvider === "local") return "Offline rules only (no network)";
     if (settings.preferredProvider === "gemini" && settings.geminiApiKey) return "Gemini 2.5 Flash (BYO key)";
+    if (settings.preferredProvider === "groq" && settings.groqApiKey) return "Groq Llama 3.3 70B (BYO key)";
+    if (settings.preferredProvider === "openrouter" && settings.openrouterApiKey)
+      return `OpenRouter (${settings.openrouterModel || ":free"})`;
+    if (settings.preferredProvider === "custom" && settings.customBaseUrl)
+      return `Custom / Ollama (${settings.customModel})`;
     if (settings.preferredProvider === "openai" && settings.openaiApiKey) return "OpenAI gpt-4o-mini (BYO key)";
     if (settings.geminiApiKey) return "Gemini 2.5 Flash (BYO key)";
+    if (settings.groqApiKey) return "Groq Llama 3.3 70B (BYO key)";
+    if (settings.openrouterApiKey) return `OpenRouter (${settings.openrouterModel || ":free"})`;
     if (settings.openaiApiKey) return "OpenAI gpt-4o-mini (BYO key)";
-    return "Local Morphological Stemmer (offline, no key needed)";
+    return "Local grammar rules + live Mishkal / Wiktionary / al-nuqta / qurani.ai (no key)";
   }, [settings]);
 
   const handleSelectCurated = useCallback((item: AnalysisResult) => {
@@ -203,6 +210,16 @@ export default function HomePage() {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       if (settings.geminiApiKey.trim()) headers["x-gemini-key"] = settings.geminiApiKey.trim();
       if (settings.openaiApiKey.trim()) headers["x-openai-key"] = settings.openaiApiKey.trim();
+      if (settings.groqApiKey.trim()) headers["x-groq-key"] = settings.groqApiKey.trim();
+      if (settings.openrouterApiKey.trim()) {
+        headers["x-openrouter-key"] = settings.openrouterApiKey.trim();
+        headers["x-openrouter-model"] = settings.openrouterModel.trim();
+      }
+      if (settings.preferredProvider === "custom" && settings.customBaseUrl.trim()) {
+        headers["x-custom-base-url"] = settings.customBaseUrl.trim();
+        headers["x-custom-model"] = settings.customModel.trim();
+        if (settings.customApiKey.trim()) headers["x-custom-key"] = settings.customApiKey.trim();
+      }
 
       const res = await fetch("/api/analyze", {
         method: "POST",
@@ -226,24 +243,32 @@ export default function HomePage() {
       setBasePassage(result);
       setActiveLogicNode(null);
       setNotice(data.notice || null);
-      const firstRootToken = result.tokens.find((t) => t.root) || result.tokens[0];
-      setSelectedTokenId(firstRootToken?.id || null);
+      const firstInteresting =
+        result.tokens.find((t) => t.subPos === "dual" || t.root) || result.tokens[0];
+      setSelectedTokenId(firstInteresting?.id || null);
 
       if (result.engine !== "curated") {
         setHistory(saveToHistory(result));
       }
       setPasteOpen(false);
     } catch (err) {
-      if (!settings.geminiApiKey.trim() && !settings.openaiApiKey.trim()) {
+      const hasExplicitKey =
+        Boolean(settings.geminiApiKey.trim()) ||
+        Boolean(settings.openaiApiKey.trim()) ||
+        Boolean(settings.groqApiKey.trim()) ||
+        Boolean(settings.openrouterApiKey.trim()) ||
+        settings.preferredProvider === "custom";
+      if (!hasExplicitKey) {
         const localResult = analyzeLocally(payload.text, {
           title: payload.title,
           genre: payload.genre,
         });
         setBasePassage(localResult);
         setActiveLogicNode(null);
-        setNotice("Analyzed directly in your browser using the offline morphological engine.");
-        const firstRootToken = localResult.tokens.find((t) => t.root) || localResult.tokens[0];
-        setSelectedTokenId(firstRootToken?.id || null);
+        setNotice("Analyzed directly in your browser using rule-based grammar parsing (offline fallback).");
+        const firstInteresting =
+          localResult.tokens.find((t) => t.root) || localResult.tokens[0];
+        setSelectedTokenId(firstInteresting?.id || null);
         setHistory(saveToHistory(localResult));
         setPasteOpen(false);
       } else {
@@ -253,6 +278,20 @@ export default function HomePage() {
       setAnalyzing(false);
     }
   };
+
+  const handleLiveGlossResolved = useCallback((tokenId: string, gloss: string) => {
+    setBasePassage((prev) => ({
+      ...prev,
+      tokens: prev.tokens.map((t) =>
+        t.id === tokenId &&
+        (t.gloss.startsWith("Fetching live") ||
+          t.gloss.startsWith("No offline entry") ||
+          t.gloss.startsWith("Offline mode"))
+          ? { ...t, gloss }
+          : t
+      ),
+    }));
+  }, []);
 
   const handleSaveOverride = (token: TokenAnalysis, override: TokenOverride) => {
     const key = `${passage.hash}:${token.position}`;
@@ -276,7 +315,7 @@ export default function HomePage() {
             <div className="hero-eyebrow">Classical Arabic Morphology · Iʿrāb · Ṣarf · Manṭiq</div>
             <h1 className="hero-title">Read Arabic like a formal system.</h1>
             <p className="hero-sub">
-              Paste any prose, poetry, or logical text to unpack roots, Form I–X patterns, grammatical roles, and argument structure — offline out of the box, with live lookups into Doha, al-nuqta, Almaany, Hans Wehr, Ejtaal, and Wiktionary.
+              Paste any prose, poetry, or logical text to unpack roots, compound clitics, Form I–X patterns, and <em>iʿrāb</em> — with auto-fetched Wiktionary, classical lexicons (<em>Kitāb al-ʿAyn</em>, <em>Lisān</em>), Semitic cognates, and Quranic corpus stats displayed right inside the inspector.
             </p>
           </div>
           <div className="hero-actions">
@@ -366,9 +405,11 @@ export default function HomePage() {
               passage={passage}
               token={selectedToken}
               showUrduBridges={settings.showUrduBridges}
+              autoLookup={settings.autoLookup}
               onSelectToken={(tok) => setSelectedTokenId(tok.id)}
               onSaveCard={handleSaveCard}
               onSaveOverride={handleSaveOverride}
+              onLiveGlossResolved={handleLiveGlossResolved}
             />
           )}
         </div>
