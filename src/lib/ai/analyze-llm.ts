@@ -360,6 +360,80 @@ export async function analyzeWithOpenRouter(params: {
   });
 }
 
+function coerceLlmJson(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = raw as Record<string, unknown>;
+  const validCases = new Set(["raf", "nasb", "jarr", "jazm", "mabni", "none"]);
+  const validConf = new Set(["high", "medium", "low"]);
+  const validPos = new Set(["noun", "verb", "particle", "pronoun", "adverb", "proper"]);
+
+  const tokens = Array.isArray(obj.tokens)
+    ? obj.tokens.map((tokRaw, idx) => {
+        if (!tokRaw || typeof tokRaw !== "object") return tokRaw;
+        const t = tokRaw as Record<string, unknown>;
+        const surface = typeof t.surface === "string" ? t.surface : "";
+        const morphRaw =
+          t.morphology && typeof t.morphology === "object"
+            ? (t.morphology as Record<string, unknown>)
+            : {};
+        const stem =
+          typeof morphRaw.stem === "string" && morphRaw.stem.trim().length > 0
+            ? morphRaw.stem
+            : surface;
+        const pos =
+          typeof t.pos === "string" && validPos.has(t.pos) ? t.pos : "noun";
+        const caseOrMood =
+          typeof t.caseOrMood === "string" && validCases.has(t.caseOrMood)
+            ? t.caseOrMood
+            : "none";
+        const confidence =
+          typeof t.confidence === "string" && validConf.has(t.confidence)
+            ? t.confidence
+            : "medium";
+        const hemistich =
+          t.hemistich === "sadr" || t.hemistich === "ajuz" ? t.hemistich : undefined;
+
+        return {
+          ...t,
+          id: typeof t.id === "string" && t.id ? t.id : `tok-${idx}`,
+          position: typeof t.position === "number" ? t.position : idx,
+          lineIndex: typeof t.lineIndex === "number" ? t.lineIndex : 0,
+          hemistich,
+          surface,
+          leadingPunct: typeof t.leadingPunct === "string" ? t.leadingPunct : "",
+          trailingPunct: typeof t.trailingPunct === "string" ? t.trailingPunct : "",
+          voweled: typeof t.voweled === "string" && t.voweled ? t.voweled : surface,
+          transliteration: typeof t.transliteration === "string" ? t.transliteration : "",
+          pos,
+          subPos: typeof t.subPos === "string" ? t.subPos : undefined,
+          irabRoleAr: typeof t.irabRoleAr === "string" ? t.irabRoleAr : "",
+          irabRoleEn: typeof t.irabRoleEn === "string" ? t.irabRoleEn : "",
+          caseOrMood,
+          explanation: typeof t.explanation === "string" ? t.explanation : "",
+          gloss: typeof t.gloss === "string" ? t.gloss : "",
+          morphology: {
+            prefix: typeof morphRaw.prefix === "string" ? morphRaw.prefix : null,
+            stem,
+            suffix: typeof morphRaw.suffix === "string" ? morphRaw.suffix : null,
+          },
+          confidence,
+          verified: false,
+          alternatives: Array.isArray(t.alternatives) ? t.alternatives : [],
+        };
+      })
+    : [];
+
+  return {
+    ...obj,
+    title: typeof obj.title === "string" && obj.title ? obj.title : "Analyzed Arabic Passage",
+    voweledText: typeof obj.voweledText === "string" ? obj.voweledText : "",
+    translation: typeof obj.translation === "string" ? obj.translation : "",
+    tokens,
+    logicNodes: Array.isArray(obj.logicNodes) ? obj.logicNodes : [],
+    balaghaHighlights: Array.isArray(obj.balaghaHighlights) ? obj.balaghaHighlights : [],
+  };
+}
+
 function normalizeLlmResult(
   rawJsonText: string,
   originalText: string,
@@ -378,7 +452,7 @@ function normalizeLlmResult(
       : extracted;
 
   const parsedJson = JSON.parse(candidate);
-  const payload = LlmPayloadSchema.parse(parsedJson);
+  const payload = LlmPayloadSchema.parse(coerceLlmJson(parsedJson));
   const hash = stableHash(originalText);
 
   const normalized: AnalysisResult = {
