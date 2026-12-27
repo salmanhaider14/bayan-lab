@@ -200,7 +200,7 @@ export async function POST(req: NextRequest) {
     const geminiKey =
       req.headers.get("x-gemini-key")?.trim() || process.env.GEMINI_API_KEY?.trim() || "";
     const geminiModel =
-      req.headers.get("x-gemini-model")?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-helium";
+      req.headers.get("x-gemini-model")?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
     const openaiKey =
       req.headers.get("x-openai-key")?.trim() || process.env.OPENAI_API_KEY?.trim() || "";
     const groqKey =
@@ -348,7 +348,8 @@ export async function POST(req: NextRequest) {
     const { result: enriched, enrichedCount, mishkalApplied } =
       await enrichLocallyWithOpenApis(localResult);
 
-    if (enrichedCount > 0 || mishkalApplied) {
+    // Never poison an LLM cacheKey (e.g. gemini:...) with a local-morph fallback!
+    if (!warning && engineKey === "auto" && (enrichedCount > 0 || mishkalApplied)) {
       setCache(cacheKey, enriched);
     }
 

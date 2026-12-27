@@ -18,7 +18,7 @@ const KEYS = {
 export const DEFAULT_SETTINGS: UserSettings = {
   preferredProvider: "auto",
   geminiApiKey: "",
-  geminiModel: "gemini-helium",
+  geminiModel: "gemini-3.5-flash-lite",
   openaiApiKey: "",
   groqApiKey: "",
   openrouterApiKey: "",

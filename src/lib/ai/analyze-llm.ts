@@ -127,7 +127,7 @@ function extractJsonString(raw: string): string {
   return trimmed;
 }
 
-export const DEFAULT_GEMINI_MODEL = "gemini-helium";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const FALLBACK_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 function sanitizeGeminiModel(model?: string): string {
@@ -159,6 +159,15 @@ export async function analyzeWithGemini(params: {
     const modelName = candidates[i];
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent`;
 
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.15,
+      responseMimeType: "application/json",
+    };
+    // Gemini Helium defaults to HIGH thinking which can exceed 30s proxy timeouts -> use LOW for snappy JSON parsing
+    if (modelName.toLowerCase().includes("helium")) {
+      generationConfig.thinkingConfig = { thinkingLevel: "LOW" };
+    }
+
     const res = await fetch(endpoint, {
       method: "POST",
       headers: {
@@ -168,12 +177,9 @@ export async function analyzeWithGemini(params: {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
         contents: [{ role: "user", parts: [{ text: buildUserPrompt(params.text, localSeed) }] }],
-        generationConfig: {
-          temperature: 0.15,
-          responseMimeType: "application/json",
-        },
+        generationConfig,
       }),
-      signal: AbortSignal.timeout(40000),
+      signal: AbortSignal.timeout(20000),
     });
 
     if (!res.ok) {

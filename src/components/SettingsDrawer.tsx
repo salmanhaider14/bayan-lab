@@ -167,11 +167,11 @@ export function SettingsDrawer({
                     onChange={(e) =>
                       onUpdateSettings({ ...settings, geminiModel: e.target.value })
                     }
-                    placeholder="gemini-helium"
+                    placeholder="gemini-3.5-flash-lite"
                   />
                   <datalist id="gemini-model-options">
-                    <option value="gemini-helium" />
                     <option value="gemini-3.5-flash-lite" />
+                    <option value="gemini-helium" />
                     <option value="gemini-3.6-flash" />
                   </datalist>
                 </div>
