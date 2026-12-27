@@ -1,5 +1,5 @@
 /**
- * Grounded LLM analyzer (Gemini 2.5 Flash or OpenAI gpt-4o-mini).
+ * Grounded LLM analyzer (Gemini Helium / 3.5 Flash-Lite, Groq, OpenRouter, OpenAI, or Ollama/custom).
  * Pre-computes deterministic candidate roots/clitics in TypeScript first,
  * sends them as grounding context, and strictly validates the output via Zod v4.
  */
@@ -127,42 +127,86 @@ function extractJsonString(raw: string): string {
   return trimmed;
 }
 
+export const DEFAULT_GEMINI_MODEL = "gemini-helium";
+export const FALLBACK_GEMINI_MODEL = "gemini-3.5-flash-lite";
+
+function sanitizeGeminiModel(model?: string): string {
+  const cleaned = (model || DEFAULT_GEMINI_MODEL)
+    .trim()
+    .replace(/^models\//i, "");
+  if (!/^[a-z0-9][a-z0-9._-]{1,63}$/i.test(cleaned)) {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return cleaned;
+}
+
 export async function analyzeWithGemini(params: {
   text: string;
   apiKey: string;
+  model?: string;
   title?: string;
   genre?: PassageGenre;
 }): Promise<AnalysisResult> {
   const localSeed = analyzeLocally(params.text, { title: params.title, genre: params.genre });
-  const endpoint =
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+  const primaryModel = sanitizeGeminiModel(params.model);
+  const candidates =
+    primaryModel === FALLBACK_GEMINI_MODEL
+      ? [primaryModel]
+      : [primaryModel, FALLBACK_GEMINI_MODEL];
 
-  const res = await fetch(`${endpoint}?key=${encodeURIComponent(params.apiKey)}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
-      contents: [{ role: "user", parts: [{ text: buildUserPrompt(params.text, localSeed) }] }],
-      generationConfig: {
-        temperature: 0.15,
-        responseMimeType: "application/json",
+  let lastError = "Unknown Gemini error.";
+  for (let i = 0; i < candidates.length; i++) {
+    const modelName = candidates[i];
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent`;
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": params.apiKey.trim(),
       },
-    }),
-    signal: AbortSignal.timeout(25000),
-  });
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
+        contents: [{ role: "user", parts: [{ text: buildUserPrompt(params.text, localSeed) }] }],
+        generationConfig: {
+          temperature: 0.15,
+          responseMimeType: "application/json",
+        },
+      }),
+      signal: AbortSignal.timeout(40000),
+    });
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`Gemini API returned ${res.status}: ${errText.slice(0, 180)}`);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      lastError = `Gemini API (${modelName}) returned ${res.status}: ${errText.slice(0, 220)}`;
+      // Auto-retry with gemini-3.5-flash-lite if the requested model is unavailable/deprecated/over quota
+      if ((res.status === 404 || res.status === 429) && i < candidates.length - 1) {
+        continue;
+      }
+      throw new Error(lastError);
+    }
+
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const content = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!content) {
+      lastError = `Gemini (${modelName}) returned an empty response.`;
+      if (i < candidates.length - 1) continue;
+      throw new Error(lastError);
+    }
+
+    return normalizeLlmResult(
+      content,
+      params.text,
+      "gemini",
+      `Analyzed with Gemini (${modelName})`,
+      params.title,
+      params.genre
+    );
   }
 
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const content = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!content) throw new Error("Gemini returned an empty response.");
-
-  return normalizeLlmResult(content, params.text, "gemini", params.title, params.genre);
+  throw new Error(lastError);
 }
 
 export type LlmEngine = "gemini" | "openai" | "groq" | "openrouter" | "custom";
@@ -338,7 +382,7 @@ function normalizeLlmResult(
     author: payload.author ?? null,
     source:
       sourceLabel ||
-      (engine === "gemini" ? "Analyzed with Gemini 2.5 Flash" : `Analyzed with ${engine}`),
+      (engine === "gemini" ? `Analyzed with Gemini (${DEFAULT_GEMINI_MODEL})` : `Analyzed with ${engine}`),
     era: null,
     genre: overrideGenre || payload.genre || detectGenre(originalText),
     meter: payload.meter ?? null,

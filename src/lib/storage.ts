@@ -18,6 +18,7 @@ const KEYS = {
 export const DEFAULT_SETTINGS: UserSettings = {
   preferredProvider: "auto",
   geminiApiKey: "",
+  geminiModel: "gemini-helium",
   openaiApiKey: "",
   groqApiKey: "",
   openrouterApiKey: "",
@@ -184,6 +185,7 @@ export function exportAllDataAsJson(): string {
     overrides: loadOverrides(),
     settings: {
       preferredProvider: s.preferredProvider,
+      geminiModel: s.geminiModel,
       openrouterModel: s.openrouterModel,
       customBaseUrl: s.customBaseUrl,
       customModel: s.customModel,

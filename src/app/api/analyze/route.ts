@@ -199,6 +199,8 @@ export async function POST(req: NextRequest) {
 
     const geminiKey =
       req.headers.get("x-gemini-key")?.trim() || process.env.GEMINI_API_KEY?.trim() || "";
+    const geminiModel =
+      req.headers.get("x-gemini-model")?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-helium";
     const openaiKey =
       req.headers.get("x-openai-key")?.trim() || process.env.OPENAI_API_KEY?.trim() || "";
     const groqKey =
@@ -226,7 +228,15 @@ export async function POST(req: NextRequest) {
         ? "openai"
         : "auto";
 
-    const cacheKey = `${engineKey}:${genre || "auto"}:${stableHash(text)}`;
+    const modelTag =
+      engineKey === "gemini"
+        ? geminiModel
+        : engineKey === "openrouter"
+        ? openrouterModel
+        : engineKey === "custom"
+        ? customModel
+        : "";
+    const cacheKey = `${engineKey}:${modelTag}:${genre || "auto"}:${stableHash(text)}`;
     if (engineKey !== "local" && analysisCache.has(cacheKey)) {
       return NextResponse.json({
         result: analysisCache.get(cacheKey),
@@ -241,7 +251,13 @@ export async function POST(req: NextRequest) {
         warning = "No Gemini API key configured — using local rules + free live Arabic APIs instead.";
       } else {
         try {
-          const result = await analyzeWithGemini({ text, apiKey: geminiKey, title, genre });
+          const result = await analyzeWithGemini({
+            text,
+            apiKey: geminiKey,
+            model: geminiModel,
+            title,
+            genre,
+          });
           setCache(cacheKey, result);
           return NextResponse.json({ result, cached: false });
         } catch (err) {

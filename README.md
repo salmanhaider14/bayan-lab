@@ -50,7 +50,7 @@ npm run dev
 Open `http://localhost:3000`. Works **immediately with zero API key**.
 
 To optionally enable full contextual **LLM *iʿrāb*, *tashkīl*, & *manṭiq* trees** for custom pasted texts:
-- Paste your key inside **Settings (⚙)** (stored strictly in browser `localStorage`) — supports **Gemini 2.5 Flash** (Google AI Studio free tier), **Groq Llama 3.3 70B** (free tier), **OpenRouter** (`:free` models supported), **OpenAI `gpt-4o-mini`**, or **local Ollama / LM Studio** (`http://localhost:11434/v1`).
+- Paste your key inside **Settings (⚙)** (stored strictly in browser `localStorage`) — supports **Gemini Helium / 3.5 Flash-Lite** (Google AI Studio free tier, editable model ID with auto-fallback), **Groq Llama 3.3 70B** (free tier), **OpenRouter** (`:free` models supported), **OpenAI `gpt-4o-mini`**, or **local Ollama / LM Studio** (`http://localhost:11434/v1`).
 - Or copy `.env.example` to `.env.local` and set `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, or `OPENAI_API_KEY`.
 
 ### Verification

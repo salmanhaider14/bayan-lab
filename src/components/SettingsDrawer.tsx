@@ -130,7 +130,7 @@ export function SettingsDrawer({
                 >
                   <option value="auto">Auto (AI key if set → else rules + live APIs)</option>
                   <option value="local">Offline rules only (no network requests)</option>
-                  <option value="gemini">Gemini 2.5 Flash (free tier available)</option>
+                  <option value="gemini">Gemini Helium / 3.5 Flash-Lite (free tier)</option>
                   <option value="groq">Groq Llama 3.3 70B (free tier available)</option>
                   <option value="openrouter">OpenRouter (:free models supported)</option>
                   <option value="custom">Local Ollama / Custom OpenAI-compatible</option>
@@ -138,21 +138,43 @@ export function SettingsDrawer({
                 </select>
               </div>
 
-              <div>
-                <label className="field-label" htmlFor="setting-gemini">
-                  Gemini API Key (Google AI Studio — free tier)
-                </label>
-                <input
-                  id="setting-gemini"
-                  type="password"
-                  className="text-input mono"
-                  value={settings.geminiApiKey}
-                  onChange={(e) =>
-                    onUpdateSettings({ ...settings, geminiApiKey: e.target.value })
-                  }
-                  placeholder="AIza..."
-                  autoComplete="off"
-                />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, alignItems: "end" }}>
+                <div>
+                  <label className="field-label" htmlFor="setting-gemini">
+                    Gemini API Key
+                  </label>
+                  <input
+                    id="setting-gemini"
+                    type="password"
+                    className="text-input mono"
+                    value={settings.geminiApiKey}
+                    onChange={(e) =>
+                      onUpdateSettings({ ...settings, geminiApiKey: e.target.value })
+                    }
+                    placeholder="AIza..."
+                    autoComplete="off"
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="setting-gemini-model">
+                    Gemini Model
+                  </label>
+                  <input
+                    id="setting-gemini-model"
+                    list="gemini-model-options"
+                    className="text-input mono"
+                    value={settings.geminiModel}
+                    onChange={(e) =>
+                      onUpdateSettings({ ...settings, geminiModel: e.target.value })
+                    }
+                    placeholder="gemini-helium"
+                  />
+                  <datalist id="gemini-model-options">
+                    <option value="gemini-helium" />
+                    <option value="gemini-3.5-flash-lite" />
+                    <option value="gemini-3.6-flash" />
+                  </datalist>
+                </div>
               </div>
 
               <div>

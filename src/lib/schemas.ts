@@ -167,6 +167,7 @@ export type ArabicFontChoice = "amiri" | "noto-naskh" | "plex-arabic";
 export interface UserSettings {
   preferredProvider: ProviderChoice;
   geminiApiKey: string;
+  geminiModel: string;
   openaiApiKey: string;
   groqApiKey: string;
   openrouterApiKey: string;

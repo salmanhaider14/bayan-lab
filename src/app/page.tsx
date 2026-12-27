@@ -95,14 +95,15 @@ export default function HomePage() {
 
   const activeEngineLabel = useMemo(() => {
     if (settings.preferredProvider === "local") return "Offline rules only (no network)";
-    if (settings.preferredProvider === "gemini" && settings.geminiApiKey) return "Gemini 2.5 Flash (BYO key)";
+    if (settings.preferredProvider === "gemini" && settings.geminiApiKey)
+      return `Gemini (${settings.geminiModel || "gemini-helium"})`;
     if (settings.preferredProvider === "groq" && settings.groqApiKey) return "Groq Llama 3.3 70B (BYO key)";
     if (settings.preferredProvider === "openrouter" && settings.openrouterApiKey)
       return `OpenRouter (${settings.openrouterModel || ":free"})`;
     if (settings.preferredProvider === "custom" && settings.customBaseUrl)
       return `Custom / Ollama (${settings.customModel})`;
     if (settings.preferredProvider === "openai" && settings.openaiApiKey) return "OpenAI gpt-4o-mini (BYO key)";
-    if (settings.geminiApiKey) return "Gemini 2.5 Flash (BYO key)";
+    if (settings.geminiApiKey) return `Gemini (${settings.geminiModel || "gemini-helium"})`;
     if (settings.groqApiKey) return "Groq Llama 3.3 70B (BYO key)";
     if (settings.openrouterApiKey) return `OpenRouter (${settings.openrouterModel || ":free"})`;
     if (settings.openaiApiKey) return "OpenAI gpt-4o-mini (BYO key)";
@@ -208,7 +209,10 @@ export default function HomePage() {
     setAnalyzeError(null);
     try {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (settings.geminiApiKey.trim()) headers["x-gemini-key"] = settings.geminiApiKey.trim();
+      if (settings.geminiApiKey.trim()) {
+        headers["x-gemini-key"] = settings.geminiApiKey.trim();
+        headers["x-gemini-model"] = settings.geminiModel.trim() || "gemini-helium";
+      }
       if (settings.openaiApiKey.trim()) headers["x-openai-key"] = settings.openaiApiKey.trim();
       if (settings.groqApiKey.trim()) headers["x-groq-key"] = settings.groqApiKey.trim();
       if (settings.openrouterApiKey.trim()) {
